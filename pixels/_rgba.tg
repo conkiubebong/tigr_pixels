@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 from ._interleaved import _plane_row_bytes, crop_interleaved, crop_interleaved_into
+from ._rgba_over import _over8_row
 
 def rgba8_swap_rb_in_place(data: bytearray, width: int, height: int, stride_bytes: int) -> None:
     """Swap red and blue bytes in an interleaved RGBA8 plane.
@@ -31,28 +32,12 @@ def rgba8_over_in_place(foreground: bytearray, background: bytearray,
     The two arguments may refer to the same plane. Invalid storage or
     geometry raises ValueError before writing.
     """
-    row_bytes: int = _plane_row_bytes(len(foreground), width, height, stride_bytes, 4)
+    _plane_row_bytes(len(foreground), width, height, stride_bytes, 4)
     if height > len(background) // stride_bytes:
         raise ValueError("RGBA8 background storage is too short")
     for row in range(height):
         start: int = row * stride_bytes
-        for at in range(start, start + row_bytes, 4):
-            front_alpha: int = int(foreground[at + 3])
-            if front_alpha == 0:
-                continue
-            back_alpha: int = int(background[at + 3])
-            if front_alpha == 255 or back_alpha == 0:
-                for channel in range(4):
-                    background[at + channel] = foreground[at + channel]
-                continue
-            front: int = front_alpha * 255
-            back: int = back_alpha * (255 - front_alpha)
-            coverage: int = front + back
-            for channel in range(3):
-                value: int = int(foreground[at + channel]) * front + int(background[at + channel]) * back
-                background[at + channel] = u8((value + (coverage >> 1)) // coverage)
-            background[at + 3] = u8((coverage + 127) // 255)
-
+        _over8_row(foreground, background, start, start, width)
 
 def rgba8_crop(data: bytearray, width: int, height: int, stride_bytes: int,
                x: int, y: int, crop_width: int, crop_height: int) -> bytearray:

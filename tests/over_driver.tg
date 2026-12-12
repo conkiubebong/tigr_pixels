@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+import fs
+import sys
+from pixels import rgba_over_at
+
+
+def _load(path: str) -> bytearray:
+    raw: list[int] = fs.read_bytes(path)
+    data: bytearray = bytearray(len(raw))
+    for at in range(len(raw)):
+        data[at] = u8(raw[at])
+    return data
+
+
+def _render(args: list[str], first: int) -> bytearray:
+    front: bytearray = _load(args[first])
+    back: bytearray = _load(args[first + 1])
+    fw: int = int(args[first + 3])
+    fh: int = int(args[first + 4])
+    fs_bytes: int = int(args[first + 5])
+    bw: int = int(args[first + 6])
+    bh: int = int(args[first + 7])
+    bs: int = int(args[first + 8])
+    x: int = int(args[first + 9])
+    y: int = int(args[first + 10])
+    depth: int = int(args[first + 11])
+    if args[first + 12] == "alias":
+        return rgba_over_at(front, front, fw, fh, fs_bytes, bw, bh, bs, x, y, depth)
+    return rgba_over_at(front, back, fw, fh, fs_bytes, bw, bh, bs, x, y, depth)
+
+
+def _write(args: list[str], first: int) -> None:
+    result: bytearray = _render(args, first)
+    output: list[int] = []
+    output.resize(len(result))
+    for at in range(len(result)):
+        output[at] = int(result[at])
+    fs.write_bytes(args[first + 2], output)
+
+
+def main(args: list[str]) -> int:
+    try:
+        _write(args, len(args) - 13)
+    except ValueError as error:
+        eprint(str(error))
+        return 1
+    return 0
+
+
+sys.exit(main(sys.argv))

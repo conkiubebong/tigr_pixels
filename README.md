@@ -45,9 +45,11 @@ The test driver and Python oracle in `tests/check_transforms.py` exercise both d
 
 Coordinates start at the top-left in pixels. Stride is in bytes and includes any padding. An invalid rectangle, truncated source or short destination raises `ValueError` before writing.
 
-### RGBA8 compositing
+### RGBA compositing
 
 `rgba8_over_in_place(foreground, background, width, height, stride_bytes)` composites straight-alpha RGBA8 over the background in its existing buffer. Pass the same geometry and byte stride for both planes. A transparent foreground leaves the corresponding background bytes unchanged, and opaque foreground pixels replace the background pixels. The function uses the stored RGB sample values and rounds each output byte to nearest with ties up. The caller controls the input color space. Padding is preserved and either buffer may also be the other argument. Invalid geometry or truncated input raises `ValueError` before any writes. [Porter–Duff source-over](https://www.w3.org/TR/compositing-1/#porterduffcompositingoperators_srcover)
+
+`rgba_over_at(foreground, background, front_width, front_height, front_stride_bytes, back_width, back_height, back_stride_bytes, x, y, sample_depth=8)` composites straight RGBA8 or big-endian RGBA16 at signed coordinates. The output is a tightly packed copy at the background dimensions. It clips the overlap and preserves both inputs, including when the buffers alias. Fully transparent foreground keeps the original background samples.
 
 ### Gray8 downscaling
 
