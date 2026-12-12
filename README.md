@@ -1,10 +1,10 @@
 # Tigr Pixels
 
-Tigr Pixels provides native image-plane operations for Tigr programs. It includes an RGB color matrix, a 3×3 grayscale filter, exact area downscaling and an in-place red/blue swap.
+Tigr Pixels provides native image-plane operations for Tigr programs. It includes an RGB color matrix, a 3×3 grayscale filter, exact area downscaling, RGBA8 cropping and an in-place red/blue swap.
 
 ## Use and test
 
-Use DaoMai 0.2.4 or newer. Place the `pixels/` directory in the consumer's `modules/` directory or add the checkout to the DaoMai import path.
+Use DaoMai 0.2.4 or newer on x64. ARM64 and ARMv7 native builds need the buffer operations from Tigr commit 5b61942 or a later compiler build. Place the `pixels/` directory in the consumer's `modules/` directory or add the checkout to the DaoMai import path.
 
 ```python
 from pixels import rgba8_matrix
@@ -18,6 +18,7 @@ print(result[0])
 daomai run --path . tests/pixels_test.tg
 daomai run --path . tests/rgba_test.tg
 daomai run --path . tests/area_test.tg
+daomai run --path . tests/crop_test.tg
 ```
 
 - `rgba8_matrix(data, width, height, stride, matrix)` reads straight-alpha RGBA8 packed as 0xAABBGGRR. It applies a row-major 3×4 affine transform to RGB with coefficient scale 256 and preserves alpha.
@@ -27,6 +28,13 @@ For the two list-based operations, stride is measured in pixels. Supply at least
 
 - `rgba8_swap_rb_in_place(data, width, height, stride_bytes)` swaps the red and blue bytes of an interleaved RGBA8 plane while preserving alpha, green and row padding. Supply a `bytearray` with enough space for all padded rows. Invalid geometry raises `ValueError` before the buffer is changed.
 
+
+### RGBA8 cropping
+
+- `rgba8_crop(data, width, height, stride_bytes, x, y, crop_width, crop_height)` returns a tightly packed copy of the rectangle.
+- `rgba8_crop_into(data, out, width, height, stride_bytes, x, y, crop_width, crop_height)` writes to a reusable buffer. Pass `data` as `out` to compact in place. The destination's length and suffix are preserved.
+
+Coordinates start at the top-left in pixels. Stride is in bytes and includes any padding. An invalid rectangle, truncated source or short destination raises `ValueError` before writing.
 
 ### Gray8 downscaling
 

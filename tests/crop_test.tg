@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+from pixels import rgba8_crop, rgba8_crop_into
+
+
+def _verify(data: bytearray, width: int, height: int, stride: int,
+            x: int, y: int, crop_width: int, crop_height: int) -> None:
+    size: int = crop_width * crop_height * 4
+    allocated: bytearray = rgba8_crop(data, width, height, stride, x, y, crop_width, crop_height)
+    assert len(allocated) == size
+    reused: bytearray = bytearray(size + 1)
+    reused[size] = u8(123)
+    rgba8_crop_into(data, reused, width, height, stride, x, y, crop_width, crop_height)
+    assert len(reused) == size + 1 and reused[size] == u8(123)
+    inplace: bytearray = bytearray(len(data))
+    inplace.copy_from(data)
+    rgba8_crop_into(inplace, inplace, width, height, stride, x, y, crop_width, crop_height)
+    assert len(inplace) == len(data)
+    at: int = 0
+    for row in range(crop_height):
+        for column in range(crop_width):
+            for channel in range(4):
+                source: int = (y + row) * stride + (x + column) * 4 + channel
+                expected: u8 = u8((source * 17 + 13) & 255)
+                assert data[source] == expected
+                assert allocated[at] == expected
+                assert reused[at] == expected
+                assert inplace[at] == expected
+                at += 1
+    for offset in range(size, len(data)):
+        assert inplace[offset] == u8((offset * 17 + 13) & 255)
+
+
+def _check_rectangles() -> None:
+    count: int = 0
+    for height in range(1, 7):
+        for width in range(1, 7):
+            for padding in range(0, 4, 3):
+                stride: int = 4 * width + padding
+                data: bytearray = bytearray(height * stride)
+                for at in range(len(data)):
+                    data[at] = u8((at * 17 + 13) & 255)
+                for y in range(height):
+                    for x in range(width):
+                        for crop_height in range(1, height - y + 1):
+                            for crop_width in range(1, width - x + 1):
+                                _verify(data, width, height, stride, x, y, crop_width, crop_height)
+                                count += 1
+    assert count == 6272
+
+
+def _reject(data: bytearray, out: bytearray, width: int, height: int, stride: int,
+            x: int, y: int, crop_width: int, crop_height: int) -> None:
+    caught: bool = False
+    try:
+        rgba8_crop_into(data, out, width, height, stride, x, y, crop_width, crop_height)
+    except ValueError:
+        caught = True
+    assert caught
+    for i in range(len(out)):
+        assert out[i] == u8(191)
+
+
+def _check_bounds() -> None:
+    data: bytearray = bytearray(16)
+    out: bytearray = bytearray(15)
+    for i in range(len(out)):
+        out[i] = u8(191)
+    _reject(data, out, 2, 2, 8, -1, 0, 1, 1)
+    _reject(data, out, 2, 2, 8, 0, -1, 1, 1)
+    _reject(data, out, 2, 2, 8, 2, 0, 1, 1)
+    _reject(data, out, 2, 2, 8, 0, 2, 1, 1)
+    _reject(data, out, 2, 2, 8, 0, 0, 0, 1)
+    _reject(data, out, 2, 2, 8, 0, 0, 1, 0)
+    _reject(data, out, 9223372036854775807, 2, 8, 0, 0, 1, 1)
+    _reject(data, out, 2, 9223372036854775807, 8, 0, 0, 1, 1)
+    _reject(data, out, 2, 2, 8, 9223372036854775807, 0, 1, 1)
+    _reject(data, out, 2, 2, 8, 0, 9223372036854775807, 1, 1)
+    _reject(data, out, 2, 2, 8, 0, 0, 9223372036854775807, 1)
+    _reject(data, out, 2, 2, 8, 0, 0, 1, 9223372036854775807)
+    _reject(data, out, 2, 2, 7, 0, 0, 1, 1)
+    _reject(data, out, 2, 3, 8, 0, 0, 1, 1)
+    _reject(data, out, 2, 2, 8, 0, 0, 2, 2)
+
+
+_check_rectangles()
+_check_bounds()
+print("RGBA8 crop checks passed")
