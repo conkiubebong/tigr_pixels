@@ -28,6 +28,39 @@ def _rgba8_row_bytes(length: int, width: int, height: int, stride_bytes: int) ->
     return width * 4
 
 
+def rgba8_over_in_place(foreground: bytearray, background: bytearray,
+                        width: int, height: int, stride_bytes: int) -> None:
+    """Composite straight-alpha RGBA8 foreground over a mutable background.
+
+    Both planes have the same geometry and byte stride. Padding is
+    preserved. With zero foreground alpha the background is kept verbatim.
+    RGB and output alpha are rounded to nearest, with ties rounded up.
+    The two arguments may refer to the same plane. Invalid storage or
+    geometry raises ValueError before writing.
+    """
+    row_bytes: int = _rgba8_row_bytes(len(foreground), width, height, stride_bytes)
+    if height > len(background) // stride_bytes:
+        raise ValueError("RGBA8 background storage is too short")
+    for row in range(height):
+        start: int = row * stride_bytes
+        for at in range(start, start + row_bytes, 4):
+            front_alpha: int = int(foreground[at + 3])
+            if front_alpha == 0:
+                continue
+            back_alpha: int = int(background[at + 3])
+            if front_alpha == 255 or back_alpha == 0:
+                for channel in range(4):
+                    background[at + channel] = foreground[at + channel]
+                continue
+            front: int = front_alpha * 255
+            back: int = back_alpha * (255 - front_alpha)
+            coverage: int = front + back
+            for channel in range(3):
+                value: int = int(foreground[at + channel]) * front + int(background[at + channel]) * back
+                background[at + channel] = u8((value + (coverage >> 1)) // coverage)
+            background[at + 3] = u8((coverage + 127) // 255)
+
+
 def _crop_row_bytes(length: int, width: int, height: int, stride_bytes: int,
                     x: int, y: int, crop_width: int, crop_height: int) -> int:
     _rgba8_row_bytes(length, width, height, stride_bytes)

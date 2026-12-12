@@ -1,6 +1,6 @@
 # Tigr Pixels
 
-Tigr Pixels provides native image-plane operations for Tigr programs. It includes an RGB color matrix, a 3×3 grayscale filter, exact area downscaling, RGBA8 cropping and an in-place red/blue swap.
+Tigr Pixels provides native image-plane operations for Tigr programs. It includes an RGB color matrix, a 3×3 grayscale filter, exact area downscaling, RGBA8 cropping, in-place source-over compositing and an in-place red/blue swap.
 
 ## Use and test
 
@@ -19,6 +19,7 @@ daomai run --path . tests/pixels_test.tg
 daomai run --path . tests/rgba_test.tg
 daomai run --path . tests/area_test.tg
 daomai run --path . tests/crop_test.tg
+daomai run --path . tests/composite_test.tg
 ```
 
 - `rgba8_matrix(data, width, height, stride, matrix)` reads straight-alpha RGBA8 packed as 0xAABBGGRR. It applies a row-major 3×4 affine transform to RGB with coefficient scale 256 and preserves alpha.
@@ -35,6 +36,10 @@ For the two list-based operations, stride is measured in pixels. Supply at least
 - `rgba8_crop_into(data, out, width, height, stride_bytes, x, y, crop_width, crop_height)` writes to a reusable buffer. Pass `data` as `out` to compact in place. The destination's length and suffix are preserved.
 
 Coordinates start at the top-left in pixels. Stride is in bytes and includes any padding. An invalid rectangle, truncated source or short destination raises `ValueError` before writing.
+
+### RGBA8 compositing
+
+`rgba8_over_in_place(foreground, background, width, height, stride_bytes)` composites straight-alpha RGBA8 over the background in its existing buffer. Pass the same geometry and byte stride for both planes. A transparent foreground leaves the corresponding background bytes unchanged, and opaque foreground pixels replace the background pixels. The function uses the stored RGB sample values and rounds each output byte to nearest with ties up. The caller controls the input color space. Padding is preserved and either buffer may also be the other argument. Invalid geometry or truncated input raises `ValueError` before any writes. [Porter–Duff source-over](https://www.w3.org/TR/compositing-1/#porterduffcompositingoperators_srcover)
 
 ### Gray8 downscaling
 

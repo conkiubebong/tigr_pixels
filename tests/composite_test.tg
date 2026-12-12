@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+from pixels import rgba8_over_in_place
+
+
+def _reference(front: int, back: int, front_alpha: int, back_alpha: int) -> int:
+    if front_alpha == 0:
+        return back
+    # Scale the exact straight-alpha Porter–Duff equation to 8-bit units.
+    alpha: float = float(front_alpha) + float(back_alpha) * (1.0 - float(front_alpha) / 255.0)
+    color: float = (float(front * front_alpha) + float(back * back_alpha) *
+                    (1.0 - float(front_alpha) / 255.0)) / alpha
+    # The epsilon compensates for the floating-point evaluation of ties.
+    return int(color + 0.5000000001)
+
+
+def _alpha_grid() -> None:
+    stride: int = 1027
+    foreground: bytearray = bytearray(256 * stride)
+    background: bytearray = bytearray(256 * stride)
+    for y in range(256):
+        for x in range(256):
+            at: int = y * stride + x * 4
+            for color in range(3):
+                foreground[at + color] = u8((x * 19 + y * 11 + color * 37) & 255)
+                background[at + color] = u8((x * 7 + y * 23 + color * 79) & 255)
+            foreground[at + 3] = u8(x)
+            background[at + 3] = u8(y)
+        background[y * stride + 1024] = u8(137)
+    rgba8_over_in_place(foreground, background, 256, 256, stride)
+    for y in range(256):
+        for x in range(256):
+            at: int = y * stride + x * 4
+            for color in range(3):
+                front: int = (x * 19 + y * 11 + color * 37) & 255
+                back: int = (x * 7 + y * 23 + color * 79) & 255
+                assert int(background[at + color]) == _reference(front, back, x, y)
+                assert int(foreground[at + color]) == front
+            alpha: float = float(x) + float(y) * (1.0 - float(x) / 255.0)
+            assert int(background[at + 3]) == int(alpha + 0.5000000001)
+            assert int(foreground[at + 3]) == x
+        assert int(background[y * stride + 1024]) == 137
+        assert int(background[y * stride + 1025]) == 0
+        assert int(background[y * stride + 1026]) == 0
+
+
+def _alias() -> None:
+    data: bytearray = bytearray(11)
+    data[0] = u8(219)
+    data[1] = u8(103)
+    data[2] = u8(51)
+    data[3] = u8(128)
+    data[8] = u8(173)
+    data[9] = u8(179)
+    data[10] = u8(191)
+    rgba8_over_in_place(data, data, 2, 1, 11)
+    assert int(data[0]) == 219 and int(data[1]) == 103 and int(data[2]) == 51
+    assert int(data[3]) == 192
+    assert int(data[4]) == 0 and int(data[5]) == 0 and int(data[6]) == 0 and int(data[7]) == 0
+    assert int(data[8]) == 173 and int(data[9]) == 179 and int(data[10]) == 191
+
+
+def _reject(front_size: int, back_size: int, width: int, height: int, stride: int) -> None:
+    foreground: bytearray = bytearray(front_size)
+    background: bytearray = bytearray(back_size)
+    for i in range(front_size):
+        foreground[i] = u8(255)
+    for i in range(back_size):
+        background[i] = u8(191)
+    caught: bool = False
+    try:
+        rgba8_over_in_place(foreground, background, width, height, stride)
+    except ValueError:
+        caught = True
+    assert caught
+    for i in range(back_size):
+        assert int(background[i]) == 191
+
+
+_alpha_grid()
+_alias()
+_reject(11, 12, 1, 2, 6)
+_reject(12, 11, 1, 2, 6)
+_reject(12, 12, 1, 0, 6)
+_reject(12, 12, 0, 1, 6)
+_reject(12, 12, 2, 1, 6)
+_reject(12, 12, 2, 1, -1)
+_reject(12, 12, 9223372036854775807, 1, 6)
+_reject(12, 12, 1, 9223372036854775807, 6)
+print("RGBA8 source-over checks passed")
