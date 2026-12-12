@@ -5,12 +5,12 @@ from pixels import rgba8_over_in_place
 def _reference(front: int, back: int, front_alpha: int, back_alpha: int) -> int:
     if front_alpha == 0:
         return back
-    # Scale the exact straight-alpha Porter–Duff equation to 8-bit units.
-    alpha: float = float(front_alpha) + float(back_alpha) * (1.0 - float(front_alpha) / 255.0)
-    color: float = (float(front * front_alpha) + float(back * back_alpha) *
-                    (1.0 - float(front_alpha) / 255.0)) / alpha
-    # The epsilon compensates for the floating-point evaluation of ties.
-    return int(color + 0.5000000001)
+    # Expand the exact straight-alpha equation as a rational number and
+    # double the numerator and denominator to evaluate half-up rounding.
+    alpha: int = 255 * (front_alpha + back_alpha) - front_alpha * back_alpha
+    premultiplied_back: int = back * back_alpha
+    color: int = 255 * premultiplied_back + front_alpha * (255 * front - premultiplied_back)
+    return (2 * color + alpha) // (2 * alpha)
 
 
 def _alpha_grid() -> None:
@@ -35,8 +35,8 @@ def _alpha_grid() -> None:
                 back: int = (x * 7 + y * 23 + color * 79) & 255
                 assert int(background[at + color]) == _reference(front, back, x, y)
                 assert int(foreground[at + color]) == front
-            alpha: float = float(x) + float(y) * (1.0 - float(x) / 255.0)
-            assert int(background[at + 3]) == int(alpha + 0.5000000001)
+            alpha: int = 255 * (x + y) - x * y
+            assert int(background[at + 3]) == (2 * alpha + 255) // 510
             assert int(foreground[at + 3]) == x
         assert int(background[y * stride + 1024]) == 137
         assert int(background[y * stride + 1025]) == 0
