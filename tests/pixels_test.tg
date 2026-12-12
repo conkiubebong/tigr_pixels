@@ -31,4 +31,17 @@ def bad_storage() -> bool:
     return False
 
 assert bad_stride() and bad_storage()
+# Verify padded rows, constant channels and negative slopes through the lookup path.
+wide: list[int] = [0x80403020] * 1026
+wide[512] = 0
+wide[513] = 0xff000011
+lookup: list[int] = rgba8_matrix(wide, 512, 2, 513, [0, 0, -256, 20480, 0, 0, 0, 43008, 256, 0, 0, 0])
+assert len(lookup) == 1024
+assert lookup[0] == 0x8020a810 and lookup[511] == lookup[0]
+assert lookup[512] == 0xff11a850 and lookup[1023] == lookup[0]
+
+# A nonsparse row must take the complete matrix path even on a large plane.
+mixed: list[int] = rgba8_matrix(wide, 512, 2, 513, [256, 256, 0, 0, 0, 256, 0, 0, 0, 0, 256, 0])
+assert len(mixed) == 1024
+assert mixed[0] == 0x80403050 and mixed[512] == 0xff000011
 print("pixels checks passed")

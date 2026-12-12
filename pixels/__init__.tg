@@ -13,6 +13,39 @@ def _validate_shape(length: int, width: int, height: int, stride: int) -> None:
     if height > length // stride:
         raise ValueError("plane storage is too short")
 
+# A row with one input can be evaluated with a 256-entry table. Zero rows
+# also fit this representation, with an arbitrary input channel and scale zero.
+def _row_shift(matrix: list[int], row: int) -> int:
+    shift: int = 0
+    found: bool = False
+    for channel in range(3):
+        if matrix[row + channel] != 0:
+            if found:
+                return -1
+            shift = channel * 8
+            found = True
+    return shift
+
+def _matrix_lookup(data: list[int], width: int, height: int, stride: int, matrix: list[int], rs: int, gs: int, bs: int) -> list[int]:
+    table: list[int] = []
+    for sample in range(256):
+        table.append(_byte((matrix[rs // 8] * sample + matrix[3]) >> 8))
+    for sample in range(256):
+        table.append(_byte((matrix[4 + gs // 8] * sample + matrix[7]) >> 8) << 8)
+    for sample in range(256):
+        table.append(_byte((matrix[8 + bs // 8] * sample + matrix[11]) >> 8) << 16)
+    out: list[int] = []
+    for y in range(height):
+        row: int = y * stride
+        for x in range(width):
+            pixel: int = data[row + x]
+            red: int = table[(pixel >> rs) & 255]
+            green: int = table[256 + ((pixel >> gs) & 255)]
+            blue: int = table[512 + ((pixel >> bs) & 255)]
+            out.append((pixel & 0xff000000) | red | green | blue)
+    return out
+
+
 def rgba8_matrix(data: list[int], width: int, height: int, stride: int, matrix: list[int]) -> list[int]:
     """Apply a row-major 3x4 RGB matrix to packed straight-alpha RGBA8 pixels.
 
@@ -26,6 +59,13 @@ def rgba8_matrix(data: list[int], width: int, height: int, stride: int, matrix: 
     for coefficient in matrix:
         if coefficient < -1048576 or coefficient > 1048576:
             raise ValueError("RGB matrix coefficient out of range")
+    # Keep the scalar loop for small planes where table setup dominates.
+    if width * height >= 1024:
+        red_shift: int = _row_shift(matrix, 0)
+        green_shift: int = _row_shift(matrix, 4)
+        blue_shift: int = _row_shift(matrix, 8)
+        if red_shift >= 0 and green_shift >= 0 and blue_shift >= 0:
+            return _matrix_lookup(data, width, height, stride, matrix, red_shift, green_shift, blue_shift)
     m0: int = matrix[0]
     m1: int = matrix[1]
     m2: int = matrix[2]
