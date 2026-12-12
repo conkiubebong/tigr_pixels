@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+from pixels import rgba8_matrix, gray8_filter3
+
+matrix: list[int] = [0, 0, 256, 0, 0, 256, 0, 2560, 256, 0, 0, -512]
+rgba: list[int] = [0x80403020, 255, 0xff00ff00, 0]
+converted: list[int] = rgba8_matrix(rgba, 1, 2, 2, matrix)
+assert len(converted) == 2
+assert converted[0] == 0x801e3a40
+assert converted[1] == 0xff00ff00
+assert rgba[0] == 0x80403020
+
+samples: list[int] = [0, 60, 255, 120, 180, 255]
+blur: list[int] = gray8_filter3(samples, 2, 2, 3, [1, 1, 1, 1, 1, 1, 1, 1, 1], 9, 0)
+assert len(blur) == 4
+assert blur[0] == 60 and blur[1] == 80 and blur[2] == 100 and blur[3] == 120
+one: list[int] = gray8_filter3([7], 1, 1, 1, [-1, -1, -1, -1, -1, -1, -1, -1, -1], 9, 10)
+assert len(one) == 1 and one[0] == 3
+
+def bad_stride() -> bool:
+    try:
+        rgba8_matrix(rgba, 2, 2, 1, matrix)
+    except ValueError:
+        return True
+    return False
+
+def bad_storage() -> bool:
+    try:
+        gray8_filter3(samples, 3, 3, 3, [0, 0, 0, 0, 1, 0, 0, 0, 0], 1, 0)
+    except ValueError:
+        return True
+    return False
+
+assert bad_stride() and bad_storage()
+print("pixels checks passed")

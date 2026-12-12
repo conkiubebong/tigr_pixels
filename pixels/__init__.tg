@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+def _byte(value: int) -> int:
+    if value < 0:
+        return 0
+    if value > 255:
+        return 255
+    return value
+
+def _validate_shape(length: int, width: int, height: int, stride: int) -> None:
+    if width < 1 or height < 1 or stride < width:
+        raise ValueError("invalid plane shape")
+    if height > length // stride:
+        raise ValueError("plane storage is too short")
+
+def rgba8_matrix(data: list[int], width: int, height: int, stride: int, matrix: list[int]) -> list[int]:
+    """Apply a row-major 3x4 RGB matrix to packed straight-alpha RGBA8 pixels.
+
+    R occupies the low byte. Matrix entries, including the offset column,
+    use 256 as one unit. RGB results truncate toward zero and clamp to
+    bytes. Alpha is copied. Input row padding is skipped.
+    """
+    _validate_shape(len(data), width, height, stride)
+    if len(matrix) != 12:
+        raise ValueError("RGB matrix requires 12 coefficients")
+    for coefficient in matrix:
+        if coefficient < -1048576 or coefficient > 1048576:
+            raise ValueError("RGB matrix coefficient out of range")
+    m0: int = matrix[0]
+    m1: int = matrix[1]
+    m2: int = matrix[2]
+    m3: int = matrix[3]
+    m4: int = matrix[4]
+    m5: int = matrix[5]
+    m6: int = matrix[6]
+    m7: int = matrix[7]
+    m8: int = matrix[8]
+    m9: int = matrix[9]
+    m10: int = matrix[10]
+    m11: int = matrix[11]
+    out: list[int] = []
+    for y in range(height):
+        row: int = y * stride
+        for x in range(width):
+            pixel: int = data[row + x]
+            red: int = pixel & 255
+            green: int = (pixel >> 8) & 255
+            blue: int = (pixel >> 16) & 255
+            r: int = _byte((m0 * red + m1 * green + m2 * blue + m3) // 256)
+            g: int = _byte((m4 * red + m5 * green + m6 * blue + m7) // 256)
+            b: int = _byte((m8 * red + m9 * green + m10 * blue + m11) // 256)
+            out.append((pixel & 0xff000000) | (b << 16) | (g << 8) | r)
+    return out
+
+def gray8_filter3(data: list[int], width: int, height: int, stride: int, weights: list[int], divisor: int, bias: int) -> list[int]:
+    """Apply a row-major 3x3 correlation with replicated edges to Gray8.
+
+    Input samples are octets. The output divides the weighted sum,
+    adds a bias and saturates to a byte. The output is tightly packed.
+    """
+    _validate_shape(len(data), width, height, stride)
+    if len(weights) != 9 or divisor < 1 or bias < -65535 or bias > 65535:
+        raise ValueError("invalid 3x3 filter")
+    for weight in weights:
+        if weight < -65535 or weight > 65535:
+            raise ValueError("3x3 filter weight out of range")
+    out: list[int] = []
+    for y in range(height):
+        top: int = y * stride
+        bottom: int = top
+        if y > 0:
+            top -= stride
+        if y + 1 < height:
+            bottom += stride
+        middle: int = y * stride
+        for x in range(width):
+            left: int = x
+            right: int = x
+            if x > 0:
+                left -= 1
+            if x + 1 < width:
+                right += 1
+            total: int = (data[top + left] & 255) * weights[0] + (data[top + x] & 255) * weights[1] + (data[top + right] & 255) * weights[2]
+            total += (data[middle + left] & 255) * weights[3] + (data[middle + x] & 255) * weights[4] + (data[middle + right] & 255) * weights[5]
+            total += (data[bottom + left] & 255) * weights[6] + (data[bottom + x] & 255) * weights[7] + (data[bottom + right] & 255) * weights[8]
+            out.append(_byte(total // divisor + bias))
+    return out
