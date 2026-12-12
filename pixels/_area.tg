@@ -15,7 +15,7 @@ def _gray8_half(data: bytearray, out: bytearray, width: int, height: int, stride
         top = bottom + stride
 
 
-def _gray8_area_spans(width: int, target_width: int) -> list[int]:
+def _area_spans(width: int, target_width: int) -> list[int]:
     """Store the first index, interior end and the two fractional weights."""
     spans: list[int] = []
     source: int = 0
@@ -77,7 +77,7 @@ def _gray8_area_write(data: bytearray, out: bytearray, width: int, height: int, 
         _gray8_half(data, out, width, height, stride)
         return
 
-    spans: list[int] = _gray8_area_spans(width, target_width)
+    spans: list[int] = _area_spans(width, target_width)
     horizontal: list[int] = []
     vertical: list[int] = []
     horizontal.resize(target_width)

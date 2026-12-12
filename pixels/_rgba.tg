@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
+from ._interleaved import _plane_row_bytes, crop_interleaved, crop_interleaved_into
 
 def rgba8_swap_rb_in_place(data: bytearray, width: int, height: int, stride_bytes: int) -> None:
     """Swap red and blue bytes in an interleaved RGBA8 plane.
@@ -7,7 +8,7 @@ def rgba8_swap_rb_in_place(data: bytearray, width: int, height: int, stride_byte
     The buffer must hold all padded rows. Raises ValueError for invalid
     geometry before making any changes.
     """
-    row_bytes: int = _rgba8_row_bytes(len(data), width, height, stride_bytes)
+    row_bytes: int = _plane_row_bytes(len(data), width, height, stride_bytes, 4)
     row: int = 0
     for y in range(height):
         at: int = row
@@ -20,14 +21,6 @@ def rgba8_swap_rb_in_place(data: bytearray, width: int, height: int, stride_byte
         row += stride_bytes
 
 
-def _rgba8_row_bytes(length: int, width: int, height: int, stride_bytes: int) -> int:
-    if width < 1 or height < 1 or stride_bytes < 4 or width > stride_bytes // 4:
-        raise ValueError("invalid RGBA8 plane shape")
-    if height > length // stride_bytes:
-        raise ValueError("RGBA8 plane storage is too short")
-    return width * 4
-
-
 def rgba8_over_in_place(foreground: bytearray, background: bytearray,
                         width: int, height: int, stride_bytes: int) -> None:
     """Composite straight-alpha RGBA8 foreground over a mutable background.
@@ -38,7 +31,7 @@ def rgba8_over_in_place(foreground: bytearray, background: bytearray,
     The two arguments may refer to the same plane. Invalid storage or
     geometry raises ValueError before writing.
     """
-    row_bytes: int = _rgba8_row_bytes(len(foreground), width, height, stride_bytes)
+    row_bytes: int = _plane_row_bytes(len(foreground), width, height, stride_bytes, 4)
     if height > len(background) // stride_bytes:
         raise ValueError("RGBA8 background storage is too short")
     for row in range(height):
@@ -61,27 +54,6 @@ def rgba8_over_in_place(foreground: bytearray, background: bytearray,
             background[at + 3] = u8((coverage + 127) // 255)
 
 
-def _crop_row_bytes(length: int, width: int, height: int, stride_bytes: int,
-                    x: int, y: int, crop_width: int, crop_height: int) -> int:
-    _rgba8_row_bytes(length, width, height, stride_bytes)
-    if x < 0 or y < 0 or crop_width < 1 or crop_height < 1:
-        raise ValueError("invalid RGBA8 crop rectangle")
-    if crop_width > width - x or crop_height > height - y:
-        raise ValueError("RGBA8 crop rectangle is outside the plane")
-    return crop_width * 4
-
-
-def _write_crop(data: bytearray, out: bytearray, stride_bytes: int, source: int,
-                row_bytes: int, crop_height: int) -> None:
-    if row_bytes == stride_bytes:
-        out.copy_from(data, source, 0, row_bytes * crop_height)
-        return
-    # A compact destination row ends before the next source row, even when
-    # data and out are the same list. copy_from handles overlap within a row.
-    for row in range(crop_height):
-        out.copy_from(data, source + row * stride_bytes, row * row_bytes, row_bytes)
-
-
 def rgba8_crop(data: bytearray, width: int, height: int, stride_bytes: int,
                x: int, y: int, crop_width: int, crop_height: int) -> bytearray:
     """Return an independent, tightly packed copy of a rectangle in an RGBA8 plane.
@@ -90,10 +62,7 @@ def rgba8_crop(data: bytearray, width: int, height: int, stride_bytes: int,
     is in bytes. The rectangle must have positive dimensions and fit entirely
     within the plane. Invalid geometry or truncated input raises ValueError.
     """
-    row_bytes: int = _crop_row_bytes(len(data), width, height, stride_bytes, x, y, crop_width, crop_height)
-    out: bytearray = bytearray(row_bytes * crop_height)
-    _write_crop(data, out, stride_bytes, y * stride_bytes + x * 4, row_bytes, crop_height)
-    return out
+    return crop_interleaved(data, width, height, stride_bytes, 4, x, y, crop_width, crop_height)
 
 
 def rgba8_crop_into(data: bytearray, out: bytearray, width: int, height: int, stride_bytes: int,
@@ -105,7 +74,4 @@ def rgba8_crop_into(data: bytearray, out: bytearray, width: int, height: int, st
     length and bytes after the crop are preserved. Invalid input or insufficient
     destination storage raises ValueError before any writes.
     """
-    row_bytes: int = _crop_row_bytes(len(data), width, height, stride_bytes, x, y, crop_width, crop_height)
-    if crop_height > len(out) // row_bytes:
-        raise ValueError("RGBA8 crop destination is too short")
-    _write_crop(data, out, stride_bytes, y * stride_bytes + x * 4, row_bytes, crop_height)
+    crop_interleaved_into(data, out, width, height, stride_bytes, 4, x, y, crop_width, crop_height)

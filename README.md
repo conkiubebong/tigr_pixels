@@ -1,6 +1,6 @@
 # Tigr Pixels
 
-Tigr Pixels provides native image-plane operations for Tigr programs. It includes an RGB color matrix, a 3×3 grayscale filter, exact area downscaling, RGBA8 cropping, in-place source-over compositing and an in-place red/blue swap.
+Tigr Pixels provides native image-plane operations for Tigr programs. It includes an RGB color matrix, a 3×3 grayscale filter, exact area downscaling, interleaved cropping, in-place source-over compositing and an in-place red/blue swap.
 
 ## Use and test
 
@@ -29,6 +29,14 @@ For the two list-based operations, stride is measured in pixels. Supply at least
 
 - `rgba8_swap_rb_in_place(data, width, height, stride_bytes)` swaps the red and blue bytes of an interleaved RGBA8 plane while preserving alpha, green and row padding. Supply a `bytearray` with enough space for all padded rows. Invalid geometry raises `ValueError` before the buffer is changed.
 
+
+### Interleaved cropping and area resize
+
+- `crop_interleaved(data, width, height, stride_bytes, pixel_bytes, x, y, crop_width, crop_height)` copies a rectangle without interpreting its sample bytes. Coordinates are zero-based. The rectangle must fit in the source.
+- `resize_area(data, width, height, stride_bytes, channels, sample_depth, target_width, target_height)` shrinks Gray, GrayAlpha, RGB and RGBA planes. Samples are 8-bit or big-endian 16-bit. A positive target must fit in the source on both axes. Two or four channels use straight alpha in the last channel. Partial pixels contribute area times alpha to the color average. This preserves edge colors around transparent pixels. The kernel rounds once per channel in the stored sample space. No coverage produces zero channels except in an identity resize, which preserves the original samples.
+- `crop_interleaved_into` and `resize_area_into` take a reusable byte buffer as their second argument. The source may be the same buffer. Rows are packed in the output, and the destination suffix is preserved. The input contains all padded rows.
+
+The test driver and Python oracle in `tests/check_transforms.py` exercise both depths, all channel counts, noninteger ratios, padding, short storage and in-place operations.
 
 ### RGBA8 cropping
 
