@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
+from ._rgba import rgba8_swap_rb_in_place
 
 def _byte(value: int) -> int:
     if value < 0:

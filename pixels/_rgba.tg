@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+def rgba8_swap_rb_in_place(data: bytearray, width: int, height: int, stride_bytes: int) -> None:
+    """Swap red and blue bytes in an interleaved RGBA8 plane.
+
+    Width is in pixels. Stride is in bytes and includes any row padding.
+    The buffer must hold all padded rows. Raises ValueError for invalid
+    geometry before making any changes.
+    """
+    if width < 1 or height < 1 or stride_bytes < 4 or width > stride_bytes // 4:
+        raise ValueError("invalid RGBA8 plane shape")
+    if height > len(data) // stride_bytes:
+        raise ValueError("RGBA8 plane storage is too short")
+    row_bytes: int = width * 4
+    row: int = 0
+    for y in range(height):
+        at: int = row
+        end: int = row + row_bytes
+        while at < end:
+            red: u8 = data[at]
+            data[at] = data[at + 2]
+            data[at + 2] = red
+            at += 4
+        row += stride_bytes

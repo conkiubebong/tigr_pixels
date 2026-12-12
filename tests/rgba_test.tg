@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+from pixels import rgba8_swap_rb_in_place
+
+data: bytearray = bytearray(18)
+data.fill(0xa5)
+data.write_u32_le(0, 0xff123456)
+data.write_u32_le(4, 0x00332211)
+data.write_u32_le(9, 0x807e5533)
+data.write_u32_le(13, 0x10997766)
+rgba8_swap_rb_in_place(data, 2, 2, 9)
+assert data.read_u32_le(0) == 0xff563412
+assert data.read_u32_le(4) == 0x00112233
+assert data.read_u32_le(9) == 0x8033557e
+assert data.read_u32_le(13) == 0x10667799
+assert int(data[8]) == 0xa5 and int(data[17]) == 0xa5
+
+rgba8_swap_rb_in_place(data, 2, 2, 9)
+assert data.read_u32_le(9) == 0x807e5533
+
+def rejects(width: int, height: int, stride: int) -> bool:
+    try:
+        rgba8_swap_rb_in_place(data, width, height, stride)
+    except ValueError:
+        return True
+    return False
+
+assert rejects(0, 2, 9)
+assert rejects(1, 0, 9)
+assert rejects(3, 2, 9)
+assert rejects(2, 3, 9)
+assert rejects(9223372036854775807, 1, 9)
+assert data.read_u32_le(9) == 0x807e5533
+print("RGBA8 byte-buffer checks passed")
