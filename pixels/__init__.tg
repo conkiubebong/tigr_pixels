@@ -46,9 +46,10 @@ def rgba8_matrix(data: list[int], width: int, height: int, stride: int, matrix: 
             red: int = pixel & 255
             green: int = (pixel >> 8) & 255
             blue: int = (pixel >> 16) & 255
-            r: int = _byte((m0 * red + m1 * green + m2 * blue + m3) // 256)
-            g: int = _byte((m4 * red + m5 * green + m6 * blue + m7) // 256)
-            b: int = _byte((m8 * red + m9 * green + m10 * blue + m11) // 256)
+            # Scaling by 256 is a shift. Negative outputs saturate to zero.
+            r: int = _byte((m0 * red + m1 * green + m2 * blue + m3) >> 8)
+            g: int = _byte((m4 * red + m5 * green + m6 * blue + m7) >> 8)
+            b: int = _byte((m8 * red + m9 * green + m10 * blue + m11) >> 8)
             out.append((pixel & 0xff000000) | (b << 16) | (g << 8) | r)
     return out
 
