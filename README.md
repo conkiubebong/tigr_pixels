@@ -1,6 +1,6 @@
 # Tigr Pixels
 
-Tigr Pixels provides native image-plane operations for Tigr programs. It starts with an RGB color matrix and a general 3x3 grayscale filter.
+Tigr Pixels provides native image-plane operations for Tigr programs. It includes an RGB color matrix, a 3×3 grayscale filter, exact area downscaling and an in-place red/blue swap.
 
 ## Use and test
 
@@ -17,6 +17,7 @@ print(result[0])
 ```sh
 daomai run --path . tests/pixels_test.tg
 daomai run --path . tests/rgba_test.tg
+daomai run --path . tests/area_test.tg
 ```
 
 - `rgba8_matrix(data, width, height, stride, matrix)` reads straight-alpha RGBA8 packed as 0xAABBGGRR. It applies a row-major 3×4 affine transform to RGB with coefficient scale 256 and preserves alpha.
@@ -25,5 +26,12 @@ daomai run --path . tests/rgba_test.tg
 For the two list-based operations, stride is measured in pixels. Supply at least stride × height samples. Both functions skip padding, return a new tightly packed list, and leave the input unchanged. Invalid geometry or coefficients raise `ValueError`. The kernels use scalar integer arithmetic. Large color transforms whose rows each select at most one RGB input use three 256-entry lookup tables.
 
 - `rgba8_swap_rb_in_place(data, width, height, stride_bytes)` swaps the red and blue bytes of an interleaved RGBA8 plane while preserving alpha, green and row padding. Supply a `bytearray` with enough space for all padded rows. Invalid geometry raises `ValueError` before the buffer is changed.
+
+
+### Gray8 downscaling
+
+`gray8_resize_area(data, width, height, stride, target_width, target_height)` returns a tightly packed `bytearray`. Each output pixel is the exact area-weighted average of the source samples it covers, with ties rounded up. The target must be positive and fit within the original dimensions. The source buffer must contain all rows, including padding.
+
+`gray8_resize_area_into(data, out, width, height, stride, target_width, target_height)` writes into the first `target_width * target_height` slots of an existing destination. Reuse that buffer across frames, or pass `data` as the destination to compact the image in place. Invalid geometry or insufficient storage raises `ValueError` before writing.
 
 Use the code under MIT or Apache-2.0, at your option. See [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE).

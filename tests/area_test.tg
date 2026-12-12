@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+from pixels import gray8_resize_area, gray8_resize_area_into
+
+def lower(a: int, b: int) -> int:
+    if a < b:
+        return a
+    return b
+
+def upper(a: int, b: int) -> int:
+    if a > b:
+        return a
+    return b
+
+def overlap(a: int, b: int, c: int, d: int) -> int:
+    return upper(0, lower(b, d) - upper(a, c))
+
+def verify(data: bytearray, w: int, h: int, stride: int, dw: int, dh: int) -> None:
+    actual: bytearray = gray8_resize_area(data, w, h, stride, dw, dh)
+    assert len(actual) == dw * dh
+    reused: bytearray = bytearray(dw * dh + 1)
+    reused[dw * dh] = 0xa5
+    gray8_resize_area_into(data, reused, w, h, stride, dw, dh)
+    assert int(reused[dw * dh]) == 0xa5
+    inplace: bytearray = bytearray(len(data))
+    inplace.copy_from(data)
+    gray8_resize_area_into(inplace, inplace, w, h, stride, dw, dh)
+    for ty in range(dh):
+        for tx in range(dw):
+            total: int = 0
+            for sy in range(h):
+                wy: int = overlap(sy * dh, (sy + 1) * dh, ty * h, (ty + 1) * h)
+                for sx in range(w):
+                    wx: int = overlap(sx * dw, (sx + 1) * dw, tx * w, (tx + 1) * w)
+                    total += int(data[sy * stride + sx]) * wx * wy
+            expected: int = (total + w * h // 2) // (w * h)
+            at: int = ty * dw + tx
+            assert int(actual[at]) == expected
+            assert int(reused[at]) == expected
+            assert int(inplace[at]) == expected
+
+for h in range(1, 7):
+    for w in range(1, 7):
+        stride: int = w + 3
+        data: bytearray = bytearray(stride * h)
+        data.fill(0xe7)
+        for y in range(h):
+            for x in range(w):
+                data[y * stride + x] = u8((17 * x + 29 * y + 3 * x * y) % 256)
+        for dh in range(1, h + 1):
+            for dw in range(1, w + 1):
+                verify(data, w, h, stride, dw, dh)
+        assert int(data[w]) == 0xe7
+
+tight: bytearray = bytearray(4)
+tight[2] = 2
+half: bytearray = gray8_resize_area(tight, 2, 2, 2, 1, 1)
+assert int(half[0]) == 1
+copy: bytearray = gray8_resize_area(tight, 2, 2, 2, 2, 2)
+copy[2] = 99
+assert int(tight[2]) == 2
+
+def rejects(data: bytearray, w: int, h: int, stride: int, dw: int, dh: int) -> bool:
+    try:
+        gray8_resize_area(data, w, h, stride, dw, dh)
+    except ValueError:
+        return True
+    return False
+
+assert rejects(tight, 2, 2, 1, 1, 1)
+assert rejects(tight, 2, 3, 2, 1, 1)
+assert rejects(tight, 2, 2, 2, 3, 1)
+assert rejects(tight, 2, 2, 2, 0, 1)
+assert rejects(tight, 2, 2, 2, 1, 3)
+def rejects_small_output(data: bytearray, out: bytearray) -> bool:
+    try:
+        gray8_resize_area_into(data, out, 2, 2, 2, 2, 2)
+    except ValueError:
+        return True
+    return False
+
+small: bytearray = bytearray(3)
+small.fill(211)
+assert rejects_small_output(tight, small)
+assert int(small[0]) == 211
+print("area resize checks passed")
