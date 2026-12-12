@@ -17,34 +17,42 @@ def _validate_shape(length: int, width: int, height: int, stride: int) -> None:
 
 # A row with one input can be evaluated with a 256-entry table. Zero rows
 # also fit this representation, with an arbitrary input channel and scale zero.
-def _row_shift(matrix: list[int], row: int) -> int:
-    shift: int = 0
+def _row_channel(matrix: list[int], row: int) -> int:
+    selected: int = 0
     found: bool = False
     for channel in range(3):
         if matrix[row + channel] != 0:
             if found:
                 return -1
-            shift = channel * 8
+            selected = channel
             found = True
-    return shift
+    return selected
 
-def _matrix_lookup(data: list[int], width: int, height: int, stride: int, matrix: list[int], rs: int, gs: int, bs: int) -> list[int]:
+def _fill_lookup_row(table: list[int], matrix: list[int], row: int, input_channel: int, output_shift: int) -> None:
+    base: int = input_channel * 256
+    scale: int = matrix[row + input_channel]
+    bias: int = matrix[row + 3]
+    for sample in range(256):
+        at: int = base + sample
+        table[at] = table[at] | (_byte((scale * sample + bias) >> 8) << output_shift)
+
+
+def _matrix_lookup(data: list[int], width: int, height: int, stride: int, matrix: list[int], red_source: int, green_source: int, blue_source: int) -> list[int]:
+    # Each input byte indexes one table with contributions to disjoint output bits.
     table: list[int] = []
-    for sample in range(256):
-        table.append(_byte((matrix[rs // 8] * sample + matrix[3]) >> 8))
-    for sample in range(256):
-        table.append(_byte((matrix[4 + gs // 8] * sample + matrix[7]) >> 8) << 8)
-    for sample in range(256):
-        table.append(_byte((matrix[8 + bs // 8] * sample + matrix[11]) >> 8) << 16)
+    table.resize(768)
+    _fill_lookup_row(table, matrix, 0, red_source, 0)
+    _fill_lookup_row(table, matrix, 4, green_source, 8)
+    _fill_lookup_row(table, matrix, 8, blue_source, 16)
     out: list[int] = []
     for y in range(height):
         row: int = y * stride
         for x in range(width):
             pixel: int = data[row + x]
-            red: int = table[(pixel >> rs) & 255]
-            green: int = table[256 + ((pixel >> gs) & 255)]
-            blue: int = table[512 + ((pixel >> bs) & 255)]
-            out.append((pixel & 0xff000000) | red | green | blue)
+            from_red: int = table[pixel & 255]
+            from_green: int = table[256 + ((pixel >> 8) & 255)]
+            from_blue: int = table[512 + ((pixel >> 16) & 255)]
+            out.append((pixel & 0xff000000) | from_red | from_green | from_blue)
     return out
 
 
@@ -63,11 +71,11 @@ def rgba8_matrix(data: list[int], width: int, height: int, stride: int, matrix: 
             raise ValueError("RGB matrix coefficient out of range")
     # Keep the scalar loop for small planes where table setup dominates.
     if width * height >= 1024:
-        red_shift: int = _row_shift(matrix, 0)
-        green_shift: int = _row_shift(matrix, 4)
-        blue_shift: int = _row_shift(matrix, 8)
-        if red_shift >= 0 and green_shift >= 0 and blue_shift >= 0:
-            return _matrix_lookup(data, width, height, stride, matrix, red_shift, green_shift, blue_shift)
+        red_source: int = _row_channel(matrix, 0)
+        green_source: int = _row_channel(matrix, 4)
+        blue_source: int = _row_channel(matrix, 8)
+        if red_source >= 0 and green_source >= 0 and blue_source >= 0:
+            return _matrix_lookup(data, width, height, stride, matrix, red_source, green_source, blue_source)
     m0: int = matrix[0]
     m1: int = matrix[1]
     m2: int = matrix[2]

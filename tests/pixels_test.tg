@@ -1,47 +1,113 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 from pixels import rgba8_matrix, gray8_filter3
 
-matrix: list[int] = [0, 0, 256, 0, 0, 256, 0, 2560, 256, 0, 0, -512]
-rgba: list[int] = [0x80403020, 255, 0xff00ff00, 0]
-converted: list[int] = rgba8_matrix(rgba, 1, 2, 2, matrix)
-assert len(converted) == 2
-assert converted[0] == 0x801e3a40
-assert converted[1] == 0xff00ff00
-assert rgba[0] == 0x80403020
 
-samples: list[int] = [0, 60, 255, 120, 180, 255]
-blur: list[int] = gray8_filter3(samples, 2, 2, 3, [1, 1, 1, 1, 1, 1, 1, 1, 1], 9, 0)
-assert len(blur) == 4
-assert blur[0] == 60 and blur[1] == 80 and blur[2] == 100 and blur[3] == 120
-one: list[int] = gray8_filter3([7], 1, 1, 1, [-1, -1, -1, -1, -1, -1, -1, -1, -1], 9, 10)
-assert len(one) == 1 and one[0] == 3
-
-def bad_stride() -> bool:
+def _reject_geometry(rgba: list[int], matrix: list[int], samples: list[int]) -> None:
+    bad_stride: bool = False
     try:
         rgba8_matrix(rgba, 2, 2, 1, matrix)
     except ValueError:
-        return True
-    return False
+        bad_stride = True
+    assert bad_stride
 
-def bad_storage() -> bool:
+    identity: list[int] = [0, 0, 0, 0, 1, 0, 0, 0, 0]
+    bad_storage: bool = False
     try:
-        gray8_filter3(samples, 3, 3, 3, [0, 0, 0, 0, 1, 0, 0, 0, 0], 1, 0)
+        gray8_filter3(samples, 3, 3, 3, identity, 1, 0)
     except ValueError:
-        return True
-    return False
+        bad_storage = True
+    assert bad_storage
 
-assert bad_stride() and bad_storage()
-# Verify padded rows, constant channels and negative slopes through the lookup path.
-wide: list[int] = [0x80403020] * 1026
-wide[512] = 0
-wide[513] = 0xff000011
-lookup: list[int] = rgba8_matrix(wide, 512, 2, 513, [0, 0, -256, 20480, 0, 0, 0, 43008, 256, 0, 0, 0])
-assert len(lookup) == 1024
-assert lookup[0] == 0x8020a810 and lookup[511] == lookup[0]
-assert lookup[512] == 0xff11a850 and lookup[1023] == lookup[0]
 
-# A nonsparse row must take the complete matrix path even on a large plane.
-mixed: list[int] = rgba8_matrix(wide, 512, 2, 513, [256, 256, 0, 0, 0, 256, 0, 0, 0, 0, 256, 0])
-assert len(mixed) == 1024
-assert mixed[0] == 0x80403050 and mixed[512] == 0xff000011
+def _check_examples() -> None:
+    matrix: list[int] = [0, 0, 256, 0, 0, 256, 0, 2560, 256, 0, 0, -512]
+    rgba: list[int] = [0x80403020, 255, 0xff00ff00, 0]
+    converted: list[int] = rgba8_matrix(rgba, 1, 2, 2, matrix)
+    assert len(converted) == 2
+    assert converted[0] == 0x801e3a40
+    assert converted[1] == 0xff00ff00
+    assert rgba[0] == 0x80403020
+
+    samples: list[int] = [0, 60, 255, 120, 180, 255]
+    box: list[int] = [1, 1, 1, 1, 1, 1, 1, 1, 1]
+    blur: list[int] = gray8_filter3(samples, 2, 2, 3, box, 9, 0)
+    assert len(blur) == 4
+    assert blur[0] == 60 and blur[1] == 80 and blur[2] == 100 and blur[3] == 120
+
+    singleton: list[int] = [7]
+    negative: list[int] = [-1, -1, -1, -1, -1, -1, -1, -1, -1]
+    one: list[int] = gray8_filter3(singleton, 1, 1, 1, negative, 9, 10)
+    assert len(one) == 1 and one[0] == 3
+    _reject_geometry(rgba, matrix, samples)
+
+    # Padded rows, constant channels and negative slopes through the lookup path.
+    wide: list[int] = []
+    for i in range(1026):
+        wide.append(0x80403020)
+    wide[512] = 0
+    wide[513] = 0xff000011
+    sparse: list[int] = [0, 0, -256, 20480, 0, 0, 0, 43008, 256, 0, 0, 0]
+    lookup: list[int] = rgba8_matrix(wide, 512, 2, 513, sparse)
+    assert len(lookup) == 1024
+    assert lookup[0] == 0x8020a810 and lookup[511] == lookup[0]
+    assert lookup[512] == 0xff11a850 and lookup[1023] == lookup[0]
+
+    # A nonsparse row still uses the full affine calculation.
+    combined: list[int] = [256, 256, 0, 0, 0, 256, 0, 0, 0, 0, 256, 0]
+    mixed: list[int] = rgba8_matrix(wide, 512, 2, 513, combined)
+    assert len(mixed) == 1024
+    assert mixed[0] == 0x80403050 and mixed[512] == 0xff000011
+
+
+def _reference_channel(pixel: int, matrix: list[int], row: int) -> int:
+    value: int = matrix[row] * (pixel & 255)
+    value += matrix[row + 1] * ((pixel >> 8) & 255)
+    value += matrix[row + 2] * ((pixel >> 16) & 255)
+    value += matrix[row + 3]
+    return max(0, min(255, value // 256))
+
+
+def _compare_matrix(data: list[int], width: int, height: int, stride: int, matrix: list[int]) -> None:
+    output: list[int] = rgba8_matrix(data, width, height, stride, matrix)
+    assert len(output) == width * height
+    for y in range(height):
+        for x in range(width):
+            pixel: int = data[y * stride + x]
+            red: int = _reference_channel(pixel, matrix, 0)
+            green: int = _reference_channel(pixel, matrix, 4)
+            blue: int = _reference_channel(pixel, matrix, 8)
+            assert output[y * width + x] == ((pixel & 0xff000000) | (blue << 16) | (green << 8) | red)
+
+
+def _check_generated_matrices() -> None:
+    # 31x33, 32x32 and 33x32 exercise both sides of the 1024-pixel dispatch.
+    widths: list[int] = [1, 31, 32, 33]
+    for width in widths:
+        height: int = 32
+        if width == 31:
+            height = 33
+        for padding in range(4):
+            stride: int = width + padding
+            data: list[int] = []
+            state: int = 1
+            for i in range(height * stride):
+                state = (1664525 * state + 1013904223) & 4294967295
+                data.append(state)
+            for source in range(3):
+                # Three output tables may share one input byte. Exercise both clamps.
+                same_source: list[int] = [0, 0, 0, 19600, 0, 0, 0, -128, 0, 0, 0, 23040]
+                same_source[source] = -512
+                same_source[4 + source] = 352
+                same_source[8 + source] = 1048576
+                _compare_matrix(data, width, height, stride, same_source)
+            constant: list[int] = [0, 0, 0, 1457, 0, 0, 0, -1, 0, 0, 0, 1000000]
+            _compare_matrix(data, width, height, stride, constant)
+            permutation: list[int] = [0, 0, 192, 670, -16, 0, 0, 12100, 0, 176, 0, 15500]
+            _compare_matrix(data, width, height, stride, permutation)
+            mixed: list[int] = [256, 256, 0, 0, 0, -256, 256, 512, -2, 13, 256, 8]
+            _compare_matrix(data, width, height, stride, mixed)
+
+
+_check_examples()
+_check_generated_matrices()
 print("pixels checks passed")
