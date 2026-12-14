@@ -15,5 +15,7 @@
 | `tests/rgba_test.tg` | Byte-buffer channel and stride checks |
 | `tests/crop_test.tg` | Tight and padded RGBA8 crops, reuse and invalid bounds |
 | `tests/composite_test.tg` | All 65,536 alpha pairs, padding, aliasing and validation |
+| `pixels/docs/` | User documentation, indexed by `pixels/docs/README.md` |
+| `pixels/LICENSE-MIT`, `pixels/LICENSE-APACHE` | Licence texts |
 
 The library has no external dependencies. Image readers and video engines can use its plane operations.
