@@ -4,12 +4,27 @@
   "summary": "Image-plane operations: RGB color matrix, 3x3 grayscale filter, exact area downscaling, cropping, source-over compositing and red/blue swap; unreleased.",
   "domain": "image",
   "use_when": "Use it to transform raw RGB/RGBA pixel buffers; it does not decode or encode image file formats.",
-  "keywords": ["pixels", "rgb", "grayscale", "downscale", "crop", "composite", "resize", "bitmap"],
-  "latest": "v0.1.0",
+  "keywords": [
+    "pixels",
+    "rgb",
+    "grayscale",
+    "downscale",
+    "crop",
+    "composite",
+    "resize",
+    "bitmap"
+  ],
+  "latest": "v0.2.0",
   "versions": {
     "v0.1.0": {
       "url": "https://github.com/conkiubebong/tigr_pixels/releases/download/v0.1.0/tigr_pixels-v0.1.0.zip",
       "sha256": "e9415f2ea2d97a5b243d0bd102ed54969c43ba6f96adc1cbef48731fb94bca6d",
+      "date": "2026-12-15",
+      "dependencies": {}
+    },
+    "v0.2.0": {
+      "url": "https://github.com/conkiubebong/tigr_pixels/releases/download/v0.2.0/tigr_pixels-v0.2.0.zip",
+      "sha256": "b0c2b0fad41bb2842939161bef59f2e7a1ed1556a114753cb4b6079b4e985c94",
       "date": "2026-12-15",
       "dependencies": {}
     }
