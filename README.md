@@ -1,4 +1,4 @@
-# tigr-pixels
+# tigr_pixels
 
 Image-plane operations written in Tigr: an RGB color matrix, a 3x3 grayscale filter, exact area downscaling, rectangle cropping, source-over compositing and a red/blue swap. No external dependencies.
 
@@ -7,8 +7,8 @@ Image-plane operations written in Tigr: an RGB color matrix, a 3x3 grayscale fil
 There is no release yet, so `daomai install` does not apply. Clone the repository and add the checkout to the import path:
 
 ```sh
-git clone https://github.com/conkiubebong/tigr-pixels.git
-daomai run --path tigr-pixels your_program.tg
+git clone https://github.com/conkiubebong/tigr_pixels.git
+daomai run --path tigr_pixels your_program.tg
 ```
 
 Copying the `pixels/` directory into the consumer's `modules/` directory also works. See [requirements](pixels/docs/build-and-test.md#requirements) for the compiler versions.

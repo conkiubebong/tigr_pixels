@@ -1,5 +1,5 @@
 {
-  "name": "tigr-pixels",
+  "name": "tigr_pixels",
   "description": "Native image-plane processing written in Tigr",
   "imports": [
     "pixels"
