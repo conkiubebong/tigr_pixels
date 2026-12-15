@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+﻿# SPDX-License-Identifier: MIT OR Apache-2.0
 from ._area import _area_spans, _gray8_area_write
 from ._interleaved import _copy_rows, _plane_row_bytes
 
@@ -47,6 +47,84 @@ def _project_row(data: bytearray, offset: int, spans: list[int], totals: list[in
         if spans[tap + 3] > 0:
             _project_pixel(data, end, step, channels, alpha, totals, base, spans[tap + 3])
 
+
+def _project_row8(data: bytearray, offset: int, spans: list[int], totals: list[int], channels: int) -> None:
+    """Eight-bit projection of one RGB or RGBA row with locals as accumulators."""
+    pixels: int = len(spans) // 4
+    tap: int = 0
+    base: int = 0
+    if channels == 3:
+        for x in range(pixels):
+            at: int = offset + spans[tap] * 3
+            end: int = offset + spans[tap + 1] * 3
+            w0: int = spans[tap + 2]
+            r: int = int(data[at]) * w0
+            g: int = int(data[at + 1]) * w0
+            b: int = int(data[at + 2]) * w0
+            br: int = 0
+            bg: int = 0
+            bb: int = 0
+            at += 3
+            while at < end:
+                br += int(data[at])
+                bg += int(data[at + 1])
+                bb += int(data[at + 2])
+                at += 3
+            r += br * pixels
+            g += bg * pixels
+            b += bb * pixels
+            w1: int = spans[tap + 3]
+            if w1 > 0:
+                r += int(data[end]) * w1
+                g += int(data[end + 1]) * w1
+                b += int(data[end + 2]) * w1
+            totals[base] = r
+            totals[base + 1] = g
+            totals[base + 2] = b
+            tap += 4
+            base += 3
+        return
+    for x in range(pixels):
+        at: int = offset + spans[tap] * 4
+        end: int = offset + spans[tap + 1] * 4
+        w0: int = spans[tap + 2]
+        a0: int = int(data[at + 3])
+        cw: int = a0 * w0
+        r: int = int(data[at]) * cw
+        g: int = int(data[at + 1]) * cw
+        b: int = int(data[at + 2]) * cw
+        al: int = cw
+        br: int = 0
+        bg: int = 0
+        bb: int = 0
+        ba: int = 0
+        at += 4
+        while at < end:
+            a: int = int(data[at + 3])
+            ba += a
+            br += int(data[at]) * a
+            bg += int(data[at + 1]) * a
+            bb += int(data[at + 2]) * a
+            at += 4
+        # Interior pixels carry weight target_width.
+        r += br * pixels
+        g += bg * pixels
+        b += bb * pixels
+        al += ba * pixels
+        w1: int = spans[tap + 3]
+        if w1 > 0:
+            a1: int = int(data[end + 3])
+            cw1: int = a1 * w1
+            r += int(data[end]) * cw1
+            g += int(data[end + 1]) * cw1
+            b += int(data[end + 2]) * cw1
+            al += cw1
+        totals[base] = r
+        totals[base + 1] = g
+        totals[base + 2] = b
+        totals[base + 3] = al
+        tap += 4
+        base += 4
 
 def _finish_row(out: bytearray, offset: int, totals: list[int],
                 channels: int, step: int, alpha: bool, area: int) -> None:
@@ -144,7 +222,10 @@ def _resize_area(data: bytearray, out: bytearray, width: int, height: int, strid
     target_left: int = height
     output_at: int = 0
     for row in range(height):
-        _project_row(data, row * stride, spans, horizontal, channels, step, alpha)
+        if step == 1 and (channels == 3 or channels == 4):
+            _project_row8(data, row * stride, spans, horizontal, channels)
+        else:
+            _project_row(data, row * stride, spans, horizontal, channels, step, alpha)
         source_left: int = target_height
         while source_left > 0:
             take: int = min(source_left, target_left)
