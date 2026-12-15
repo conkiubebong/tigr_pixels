@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+﻿# SPDX-License-Identifier: MIT OR Apache-2.0
 from ._area_color import resize_area, resize_area_into
 from ._interleaved import crop_interleaved, crop_interleaved_into
 from ._area import gray8_resize_area, gray8_resize_area_into
@@ -118,6 +118,15 @@ def gray8_filter3(data: list[int], width: int, height: int, stride: int, weights
     for weight in weights:
         if weight < -65535 or weight > 65535:
             raise ValueError("3x3 filter weight out of range")
+    w0: int = weights[0]
+    w1: int = weights[1]
+    w2: int = weights[2]
+    w3: int = weights[3]
+    w4: int = weights[4]
+    w5: int = weights[5]
+    w6: int = weights[6]
+    w7: int = weights[7]
+    w8: int = weights[8]
     out: list[int] = []
     for y in range(height):
         top: int = y * stride
@@ -127,15 +136,28 @@ def gray8_filter3(data: list[int], width: int, height: int, stride: int, weights
         if y + 1 < height:
             bottom += stride
         middle: int = y * stride
+        # Slide a three-column window so each sample is loaded once per row.
+        lt: int = data[top] & 255
+        lm: int = data[middle] & 255
+        lb: int = data[bottom] & 255
+        ct: int = lt
+        cm: int = lm
+        cb: int = lb
         for x in range(width):
-            left: int = x
             right: int = x
-            if x > 0:
-                left -= 1
             if x + 1 < width:
                 right += 1
-            total: int = (data[top + left] & 255) * weights[0] + (data[top + x] & 255) * weights[1] + (data[top + right] & 255) * weights[2]
-            total += (data[middle + left] & 255) * weights[3] + (data[middle + x] & 255) * weights[4] + (data[middle + right] & 255) * weights[5]
-            total += (data[bottom + left] & 255) * weights[6] + (data[bottom + x] & 255) * weights[7] + (data[bottom + right] & 255) * weights[8]
+            rt: int = data[top + right] & 255
+            rm: int = data[middle + right] & 255
+            rb: int = data[bottom + right] & 255
+            total: int = lt * w0 + ct * w1 + rt * w2
+            total += lm * w3 + cm * w4 + rm * w5
+            total += lb * w6 + cb * w7 + rb * w8
             out.append(_byte(total // divisor + bias))
+            lt = ct
+            lm = cm
+            lb = cb
+            ct = rt
+            cm = rm
+            cb = rb
     return out
