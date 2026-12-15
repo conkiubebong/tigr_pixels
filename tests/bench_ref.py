@@ -1,4 +1,4 @@
-﻿# Reference timings (best of 5, ms) for tests/bench_pixels.tg. Needs numpy, Pillow, opencv-python.
+# Reference timings (best of 5, ms) for tests/bench_pixels.tg. Needs numpy, Pillow, opencv-python.
 import time, numpy as np, cv2
 from PIL import Image
 rng = np.random.default_rng(1)

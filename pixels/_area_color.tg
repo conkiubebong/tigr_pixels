@@ -1,4 +1,4 @@
-﻿# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: MIT OR Apache-2.0
 from ._area import _area_spans, _gray8_area_write
 from ._interleaved import _copy_rows, _plane_row_bytes
 

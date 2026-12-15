@@ -1,4 +1,4 @@
-﻿# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: MIT OR Apache-2.0
 from ._area_color import resize_area, resize_area_into
 from ._interleaved import crop_interleaved, crop_interleaved_into
 from ._area import gray8_resize_area, gray8_resize_area_into

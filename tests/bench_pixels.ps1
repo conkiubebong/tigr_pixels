@@ -1,4 +1,4 @@
-﻿# Builds and runs tests/bench_pixels.tg natively and prints the Python reference next to it.
+# Builds and runs tests/bench_pixels.tg natively and prints the Python reference next to it.
 #   powershell -NoProfile -File tests\bench_pixels.ps1 [-Python <python.exe>]
 param([string]$Daomai = 'daomai', [string]$Python = 'python')
 $root = Split-Path -Parent $PSScriptRoot
