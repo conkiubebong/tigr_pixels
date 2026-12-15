@@ -1,0 +1,91 @@
+﻿# SPDX-License-Identifier: MIT OR Apache-2.0
+# Timings on 1920x1080 planes (best of 3). Run from the repository root:
+#   daomai run --path . tests/bench_pixels.tg
+# tests/bench_pixels.ps1 prints the PIL / OpenCV / numpy reference next to it.
+import time
+from pixels import rgba8_matrix, gray8_filter3, rgba8_swap_rb_in_place, rgba8_over_in_place, rgba8_crop
+from pixels import resize_area, gray8_resize_area, rgba_over_at
+
+def ms(t0: float, t1: float) -> int:
+    return int((t1 - t0) * 1000.0)
+
+def report(name: str, best: int) -> None:
+    print("BENCH " + name + " " + str(best))
+
+def dig(b: bytearray) -> int:
+    h: int = 17
+    for i in range(len(b)):
+        h = (h * 31 + int(b[i])) & 0xffffffff
+    return h
+
+def digl(b: list[int]) -> int:
+    h: int = 17
+    for i in range(len(b)):
+        h = (h * 31 + b[i]) & 0xffffffff
+    return h
+
+def main() -> None:
+    w: int = 1920
+    h: int = 1080
+    px: list[int] = []
+    for i in range(w * h):
+        px.append(((i * 2654435761) & 0xffffffff) | 0x01000000)
+    raw: bytearray = bytearray(w * h * 4)
+    for i in range(w * h * 4):
+        raw[i] = u8((i * 7 + (i >> 8)) & 255)
+    gray: bytearray = bytearray(w * h)
+    glist: list[int] = []
+    for i in range(w * h):
+        gray[i] = u8((i * 13 + (i >> 9)) & 255)
+        glist.append((i * 13 + (i >> 9)) & 255)
+    bg: bytearray = bytearray(w * h * 4)
+    for i in range(w * h * 4):
+        bg[i] = u8((i * 11 + 5) & 255)
+    sw: list[int] = [0, 0, 256, 0, 0, 256, 0, 0, 256, 0, 0, 0]
+    mix: list[int] = [77, 150, 29, 0, 77, 150, 29, 0, 77, 150, 29, 0]
+    box: list[int] = [1, 1, 1, 1, 1, 1, 1, 1, 1]
+    for rep in range(3):
+        t0: float = time.monotonic()
+        a: list[int] = rgba8_matrix(px, w, h, w, sw)
+        t1: float = time.monotonic()
+        b: list[int] = rgba8_matrix(px, w, h, w, mix)
+        t2: float = time.monotonic()
+        c: list[int] = gray8_filter3(glist, w, h, w, box, 9, 0)
+        t3: float = time.monotonic()
+        copy: bytearray = bytearray(w * h * 4)
+        copy.copy_from(raw)
+        t4: float = time.monotonic()
+        rgba8_swap_rb_in_place(copy, w, h, w * 4)
+        t5: float = time.monotonic()
+        rgba8_over_in_place(raw, copy, w, h, w * 4)
+        t6: float = time.monotonic()
+        d: bytearray = rgba8_crop(raw, w, h, w * 4, 100, 100, 1000, 800)
+        t7: float = time.monotonic()
+        e: bytearray = resize_area(raw, w, h, w * 4, 4, 8, 960, 540)
+        t8: float = time.monotonic()
+        f: bytearray = resize_area(raw, w, h, w * 4, 4, 8, 640, 360)
+        t9: float = time.monotonic()
+        g: bytearray = resize_area(raw, w, h, w * 4, 4, 8, 1280, 720)
+        t10: float = time.monotonic()
+        k: bytearray = gray8_resize_area(gray, w, h, w, 640, 360)
+        t11: float = time.monotonic()
+        o: bytearray = rgba_over_at(raw, bg, w, h, w * 4, w, h, w * 4, 0, 0)
+        t12: float = time.monotonic()
+        r: bytearray = resize_area(raw[0:w * h * 3], w, h, w * 3, 3, 8, 640, 360)
+        t13: float = time.monotonic()
+        report("matrix_swizzle_lut", ms(t0, t1))
+        report("matrix_gray_mix", ms(t1, t2))
+        report("gray8_filter3", ms(t2, t3))
+        report("swap_rb", ms(t4, t5))
+        report("over_in_place", ms(t5, t6))
+        report("crop_1000x800", ms(t6, t7))
+        report("resize_rgba_half", ms(t7, t8))
+        report("resize_rgba_third", ms(t8, t9))
+        report("resize_rgba_x1.5", ms(t9, t10))
+        report("resize_gray_third", ms(t10, t11))
+        report("over_at", ms(t11, t12))
+        report("resize_rgb_third", ms(t12, t13))
+
+        print("HASH " + str(digl(a)) + " " + str(digl(b)) + " " + str(digl(c)) + " " + str(dig(copy)) + " " + str(dig(d)) + " " + str(dig(e)) + " " + str(dig(f)) + " " + str(dig(g)) + " " + str(dig(k)) + " " + str(dig(o)) + " " + str(dig(r)))
+
+main()
