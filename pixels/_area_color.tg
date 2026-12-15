@@ -144,6 +144,41 @@ def _finish_row(out: bytearray, offset: int, totals: list[int],
             totals[at] = 0
 
 
+def _finish_row8(out: bytearray, offset: int, totals: list[int], channels: int, area: int) -> None:
+    half: int = area >> 1
+    at: int = 0
+    to: int = offset
+    count: int = len(totals)
+    if channels == 3:
+        while at < count:
+            out[to] = u8((totals[at] + half) // area)
+            out[to + 1] = u8((totals[at + 1] + half) // area)
+            out[to + 2] = u8((totals[at + 2] + half) // area)
+            totals[at] = 0
+            totals[at + 1] = 0
+            totals[at + 2] = 0
+            at += 3
+            to += 3
+        return
+    while at < count:
+        weight: int = totals[at + 3]
+        out[to + 3] = u8((weight + half) // area)
+        if weight != 0:
+            wh: int = weight >> 1
+            out[to] = u8((totals[at] + wh) // weight)
+            out[to + 1] = u8((totals[at + 1] + wh) // weight)
+            out[to + 2] = u8((totals[at + 2] + wh) // weight)
+        else:
+            out[to] = u8(0)
+            out[to + 1] = u8(0)
+            out[to + 2] = u8(0)
+        totals[at] = 0
+        totals[at + 1] = 0
+        totals[at + 2] = 0
+        totals[at + 3] = 0
+        at += 4
+        to += 4
+
 def _check_area(data: bytearray, width: int, height: int, stride: int,
                 channels: int, depth: int, target_width: int, target_height: int) -> int:
     if channels < 1 or channels > 4 or (depth != 8 and depth != 16):
@@ -157,6 +192,46 @@ def _check_area(data: bytearray, width: int, height: int, stride: int,
         raise ValueError("source area exceeds resize accumulator range")
     return width * height
 
+
+def _half8(data: bytearray, out: bytearray, width: int, height: int, stride: int, channels: int) -> None:
+    """Halve an 8-bit RGB or RGBA raster, one 2x2 block per output pixel."""
+    pixel_bytes: int = channels
+    target: int = 0
+    for y in range(0, height, 2):
+        upper: int = y * stride
+        lower: int = upper + stride
+        for x in range(0, width, 2):
+            top: int = upper + x * pixel_bytes
+            bottom: int = lower + x * pixel_bytes
+            right_top: int = top + pixel_bytes
+            right_bottom: int = bottom + pixel_bytes
+            if channels == 3:
+                out[target] = u8((int(data[top]) + int(data[right_top]) + int(data[bottom]) + int(data[right_bottom]) + 2) >> 2)
+                out[target + 1] = u8((int(data[top + 1]) + int(data[right_top + 1]) + int(data[bottom + 1]) + int(data[right_bottom + 1]) + 2) >> 2)
+                out[target + 2] = u8((int(data[top + 2]) + int(data[right_top + 2]) + int(data[bottom + 2]) + int(data[right_bottom + 2]) + 2) >> 2)
+                target += 3
+                continue
+            a: int = int(data[top + 3])
+            b: int = int(data[right_top + 3])
+            c: int = int(data[bottom + 3])
+            d: int = int(data[right_bottom + 3])
+            coverage: int = a + b + c + d
+            if coverage > 0:
+                if a == b and a == c and a == d:
+                    out[target] = u8((int(data[top]) + int(data[right_top]) + int(data[bottom]) + int(data[right_bottom]) + 2) >> 2)
+                    out[target + 1] = u8((int(data[top + 1]) + int(data[right_top + 1]) + int(data[bottom + 1]) + int(data[right_bottom + 1]) + 2) >> 2)
+                    out[target + 2] = u8((int(data[top + 2]) + int(data[right_top + 2]) + int(data[bottom + 2]) + int(data[right_bottom + 2]) + 2) >> 2)
+                else:
+                    half: int = coverage >> 1
+                    out[target] = u8((int(data[top]) * a + int(data[right_top]) * b + int(data[bottom]) * c + int(data[right_bottom]) * d + half) // coverage)
+                    out[target + 1] = u8((int(data[top + 1]) * a + int(data[right_top + 1]) * b + int(data[bottom + 1]) * c + int(data[right_bottom + 1]) * d + half) // coverage)
+                    out[target + 2] = u8((int(data[top + 2]) * a + int(data[right_top + 2]) * b + int(data[bottom + 2]) * c + int(data[right_bottom + 2]) * d + half) // coverage)
+            else:
+                out[target] = u8(0)
+                out[target + 1] = u8(0)
+                out[target + 2] = u8(0)
+            out[target + 3] = u8((coverage + 2) >> 2)
+            target += 4
 
 def _resize_half(data: bytearray, out: bytearray, width: int, height: int, stride: int,
                   channels: int, step: int) -> None:
@@ -210,6 +285,9 @@ def _resize_area(data: bytearray, out: bytearray, width: int, height: int, strid
         _gray8_area_write(data, out, width, height, stride, target_width, target_height, area)
         return
     if target_width * 2 == width and target_height * 2 == height:
+        if step == 1 and (channels == 3 or channels == 4):
+            _half8(data, out, width, height, stride, channels)
+            return
         _resize_half(data, out, width, height, stride, channels, step)
         return
     spans: list[int] = _area_spans(width, target_width)
@@ -234,7 +312,10 @@ def _resize_area(data: bytearray, out: bytearray, width: int, height: int, strid
             source_left -= take
             target_left -= take
             if target_left == 0:
-                _finish_row(out, output_at, vertical, channels, step, alpha, area)
+                if step == 1 and (channels == 3 or channels == 4):
+                    _finish_row8(out, output_at, vertical, channels, area)
+                else:
+                    _finish_row(out, output_at, vertical, channels, step, alpha, area)
                 output_at += samples * step
                 target_left = height
 
