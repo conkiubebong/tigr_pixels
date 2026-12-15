@@ -1,9 +1,19 @@
 {
   "name": "tigr_pixels",
   "description": "Native image-plane processing written in Tigr",
+  "latest": "v0.1.0",
+  "versions": {
+    "v0.1.0": {
+      "url": "https://github.com/conkiubebong/tigr_pixels/releases/download/v0.1.0/tigr_pixels-v0.1.0.zip",
+      "sha256": "e9415f2ea2d97a5b243d0bd102ed54969c43ba6f96adc1cbef48731fb94bca6d",
+      "date": "2026-12-15",
+      "dependencies": {}
+    }
+  },
   "imports": [
     "pixels"
   ],
-  "verified_targets": [],
-  "versions": {}
+  "verified_targets": [
+    "windows-x64"
+  ]
 }
