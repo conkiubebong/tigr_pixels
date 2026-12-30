@@ -2,7 +2,7 @@
 
 Planes are `bytearray`, interleaved, any channel count (1 = mask or gray, 3 = BGR/RGB, 4 = RGBA; channels
 are treated alike). Sources take a stride in bytes; results are tightly packed. Invalid input raises
-`ValueError`. Added after v0.2.0, not released yet.
+`ValueError`. Added in v0.3.0.
 
 ```tigr
 from pixels import resize_linear, gaussian_blur, fill_polygon, blend_masked_at

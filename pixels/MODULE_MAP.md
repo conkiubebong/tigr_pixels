@@ -21,6 +21,6 @@
 | `tests/crop_test.tg` | Tight and padded RGBA8 crops, reuse and invalid bounds |
 | `tests/composite_test.tg` | All 65,536 alpha pairs, padding, aliasing and validation |
 | `pixels/docs/` | User documentation, indexed by `pixels/docs/README.md` |
-| `pixels/LICENSE-MIT`, `pixels/LICENSE-APACHE` | Licence texts |
+| `pixels/LICENSE-MIT`, `pixels/LICENSE-APACHE`, `pixels/LICENSE-UPSTREAM` | Licence texts and OpenCV notice |
 
 The library has no external dependencies. Image readers and video engines can use its plane operations.
