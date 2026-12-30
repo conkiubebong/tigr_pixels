@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Times of the resize, blur, warp and masked paste calls on fixed sizes:
+  daomai build --release --path . tests/bench_filters.tg -o work/bench_filters.exe"""
+from pixels import resize_linear, resize_lanczos4, gaussian_blur, warp_affine, blend_masked_at
+
+_ROUNDS: int = 20
+
+
+@extern("C", dll="kernel32.dll", name="GetTickCount64")
+def mono_millis() -> int:
+    pass
+
+
+def report(what: str, start: int) -> None:
+    print(what + ": " + str(float(mono_millis() - start) / float(_ROUNDS)) + " ms")
+
+
+def main() -> None:
+    src: bytearray = bytearray(400 * 500 * 3)
+    for i in range(len(src)):
+        src[i] = u8((i * 31) % 256)
+    mask: bytearray = bytearray(400 * 500)
+    for y in range(250, 450):
+        for x in range(60, 340):
+            mask[y * 400 + x] = u8(255)
+    start: int = mono_millis()
+    for i in range(_ROUNDS):
+        resize_linear(src, 400, 500, 1200, 3, 256, 256)
+    report("linear   400x500x3 -> 256x256", start)
+    start = mono_millis()
+    for i in range(_ROUNDS):
+        resize_lanczos4(src, 400, 500, 1200, 3, 256, 256)
+    report("lanczos4 400x500x3 -> 256x256", start)
+    start = mono_millis()
+    for i in range(_ROUNDS):
+        gaussian_blur(mask, 400, 500, 400, 1, 61, 0.0, "zero")
+    report("gaussian 61 on a 400x500 mask", start)
+    start = mono_millis()
+    for i in range(_ROUNDS):
+        warp_affine(src, 400, 500, 1200, 3, [0.9, 0.1, 5.0, -0.1, 0.9, 7.0], 400, 500)
+    report("warp     400x500x3", start)
+    out: bytearray = bytearray(400 * 500 * 3)
+    start = mono_millis()
+    for i in range(_ROUNDS):
+        blend_masked_at(out, src, mask, 400, 500, 400, 500, 3, 0, 0)
+    report("paste    400x500x3", start)
+
+
+main()

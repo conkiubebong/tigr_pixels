@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 from ._area_color import resize_area, resize_area_into
+from ._resample import resize_linear, resize_linear_into, resize_lanczos4, resize_lanczos4_into
+from ._blur import gaussian_blur
+from ._warp import warp_affine
+from ._mask import fill_polygon, blend_masked_at
 from ._interleaved import crop_interleaved, crop_interleaved_into
 from ._area import gray8_resize_area, gray8_resize_area_into
 from ._rgba_over import rgba_over_at

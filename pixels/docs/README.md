@@ -8,6 +8,7 @@
 |---|---|
 | [Color and filters](color-and-filters.md) | RGB matrix on packed RGBA8, 3x3 filter on Gray8 |
 | [Resizing](resize.md) | Exact area downscaling of 8-bit and 16-bit planes |
+| [Resampling, blur, warp and masks](filters-and-warp.md) | Linear and Lanczos4 resize, Gaussian blur, affine warp, polygon mask, masked paste |
 | [Cropping and channel swap](crop-and-channels.md) | Rectangle copies, red/blue swap |
 | [Compositing](compositing.md) | Straight-alpha source-over |
 | [Build and test](build-and-test.md) | Compiler requirements and test commands |

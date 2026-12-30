@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Separable Gaussian blur of interleaved 8-bit planes. Weights are integers summing to 65536 and
+only the last step rounds, so results are within one level of cv2.GaussianBlur."""
+import math
+from ._interleaved import _plane_row_bytes
+
+
+def _gaussian_weights(size: int, sigma: float) -> list[int]:
+    """OpenCV's kernel: its fixed small kernels when sigma <= 0 and size <= 7, else a sampled
+    Gaussian with sigma = 0.3 * ((size - 1) / 2 - 1) + 0.8. Scaled to sum to exactly 65536."""
+    values: list[float] = []
+    if sigma <= 0.0 and size <= 7:
+        if size == 1:
+            values = [1.0]
+        elif size == 3:
+            values = [0.25, 0.5, 0.25]
+        elif size == 5:
+            values = [0.0625, 0.25, 0.375, 0.25, 0.0625]
+        else:
+            values = [0.03125, 0.109375, 0.21875, 0.28125, 0.21875, 0.109375, 0.03125]
+    else:
+        s: float = sigma if sigma > 0.0 else ((float(size) - 1.0) * 0.5 - 1.0) * 0.3 + 0.8
+        for i in range(size):
+            d: float = float(i - size // 2)
+            values.append(math.exp(-d * d / (2.0 * s * s)))
+    total: float = 0.0
+    for v in values:
+        total += v
+    out: list[int] = []
+    used: int = 0
+    for v in values:
+        w: int = int(v / total * 65536.0 + 0.5)
+        out.append(w)
+        used += w
+    out[size // 2] += 65536 - used
+    return out
+
+
+def _reflect(i: int, size: int) -> int:
+    """cv2.BORDER_REFLECT_101; -1 is returned unchanged for a zero border by the caller."""
+    if size == 1:
+        return 0
+    period: int = 2 * size - 2
+    m: int = i % period
+    if m < 0:
+        m += period
+    return m if m < size else period - m
+
+
+def _positions(size: int, radius: int, zero: bool, unit: int) -> list[int]:
+    """Source offset of every position from -radius to size + radius; -1 = a zero sample."""
+    out: list[int] = []
+    for i in range(-radius, size + radius):
+        if i >= 0 and i < size:
+            out.append(i * unit)
+        elif zero:
+            out.append(-1)
+        else:
+            out.append(_reflect(i, size) * unit)
+    return out
+
+
+def _blur(data: bytearray, out: bytearray, width: int, height: int, stride: int, channels: int,
+          weights: list[int], zero: bool) -> None:
+    size: int = len(weights)
+    r: int = size // 2
+    row_bytes: int = width * channels
+    xs: list[int] = _positions(width, r, zero, channels)
+    across: list[int] = []
+    across.resize(row_bytes * height)
+    live: list[bool] = []
+    live.resize(height)
+    line: list[int] = []
+    line.resize((width + 2 * r) * channels)
+    for y in range(height):
+        base: int = y * stride
+        any_set: bool = False
+        at: int = 0
+        for p in range(width + 2 * r):
+            s: int = xs[p]
+            for c in range(channels):
+                v: int = 0
+                if s >= 0:
+                    v = int(data[base + s + c])
+                line[at] = v
+                if v != 0:
+                    any_set = True
+                at += 1
+        # masks are mostly empty rows
+        live[y] = any_set
+        if not any_set:
+            continue
+        to: int = y * row_bytes
+        for i in range(row_bytes):
+            total: int = weights[r] * line[i + r * channels]
+            left: int = i
+            right: int = i + 2 * r * channels
+            for k in range(r):
+                total += weights[k] * (line[left] + line[right])
+                left += channels
+                right -= channels
+            across[to + i] = total
+    ys: list[int] = _positions(height, r, zero, 1)
+    sums: list[int] = []
+    sums.resize(row_bytes)
+    for y in range(height):
+        for i in range(row_bytes):
+            sums[i] = 2147483648
+        for k in range(size):
+            sy: int = ys[y + k]
+            if sy < 0 or not live[sy]:
+                continue
+            w: int = weights[k]
+            from_row: int = sy * row_bytes
+            for i in range(row_bytes):
+                sums[i] += w * across[from_row + i]
+        to: int = y * row_bytes
+        for i in range(row_bytes):
+            out[to + i] = u8(sums[i] >> 32)
+
+
+def gaussian_blur(data: bytearray, width: int, height: int, stride_bytes: int, channels: int,
+                  size: int, sigma: float = 0.0, border: str = "reflect101") -> bytearray:
+    """Gaussian blur with a size x size kernel (size odd). border is "reflect101" (OpenCV's default)
+    or "zero". The result is tightly packed. Invalid input raises ValueError."""
+    _plane_row_bytes(len(data), width, height, stride_bytes, channels)
+    if size < 1 or size % 2 == 0 or size > 1023:
+        raise ValueError("kernel size must be odd, 1 to 1023")
+    if border != "reflect101" and border != "zero":
+        raise ValueError("border must be reflect101 or zero")
+    out: bytearray = bytearray(width * height * channels)
+    _blur(data, out, width, height, stride_bytes, channels, _gaussian_weights(size, sigma), border == "zero")
+    return out

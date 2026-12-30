@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Affine warp of interleaved 8-bit planes, bilinear, with the 1/32 pixel fixed point of OpenCV's
+classic warpAffine."""
+import math
+from ._interleaved import _plane_row_bytes
+
+
+def _fix(v: float) -> int:
+    return int(math.floor(v * 1024.0 + 0.5))
+
+
+def warp_affine(data: bytearray, width: int, height: int, stride_bytes: int, channels: int,
+                matrix: list[float], target_width: int, target_height: int,
+                inverse: bool = False, border: str = "constant", value: int = 0) -> bytearray:
+    """cv2.warpAffine with INTER_LINEAR. `matrix` is [a, b, c, d, e, f]: it maps source (x, y) to
+    target (a x + b y + c, d x + e y + f); with inverse=True it maps target to source. Samples
+    outside the source are `value` (border "constant") or the nearest edge pixel ("replicate").
+    The result is tightly packed. Invalid input or a singular matrix raises ValueError."""
+    _plane_row_bytes(len(data), width, height, stride_bytes, channels)
+    if len(matrix) != 6 or target_width < 1 or target_height < 1 or value < 0 or value > 255:
+        raise ValueError("invalid warp arguments")
+    if border != "constant" and border != "replicate":
+        raise ValueError("border must be constant or replicate")
+    a: float = matrix[0]
+    b: float = matrix[1]
+    c: float = matrix[2]
+    d: float = matrix[3]
+    e: float = matrix[4]
+    f: float = matrix[5]
+    if not inverse:
+        det: float = a * e - b * d
+        if det == 0.0:
+            raise ValueError("singular warp matrix")
+        ia: float = e / det
+        ib: float = -b / det
+        id: float = -d / det
+        ie: float = a / det
+        ic: float = -(ia * c + ib * f)
+        jf: float = -(id * c + ie * f)
+        a = ia
+        b = ib
+        c = ic
+        d = id
+        e = ie
+        f = jf
+    repeat: bool = border == "replicate"
+    out: bytearray = bytearray(target_width * target_height * channels)
+    step_x: list[int] = []
+    step_y: list[int] = []
+    for x in range(target_width):
+        step_x.append(_fix(a * float(x)))
+        step_y.append(_fix(d * float(x)))
+    to: int = 0
+    for y in range(target_height):
+        start_x: int = _fix(b * float(y) + c) + 16
+        start_y: int = _fix(e * float(y) + f) + 16
+        for x in range(target_width):
+            px: int = (start_x + step_x[x]) >> 5
+            py: int = (start_y + step_y[x]) >> 5
+            sx: int = px >> 5
+            sy: int = py >> 5
+            fx: int = px & 31
+            fy: int = py & 31
+            w00: int = (32 - fx) * (32 - fy)
+            w01: int = fx * (32 - fy)
+            w10: int = (32 - fx) * fy
+            w11: int = fx * fy
+            if sx >= 0 and sy >= 0 and sx < width - 1 and sy < height - 1:
+                p: int = sy * stride_bytes + sx * channels
+                q: int = p + stride_bytes
+                for k in range(channels):
+                    total: int = int(data[p + k]) * w00 + int(data[p + channels + k]) * w01 + int(data[q + k]) * w10 + int(data[q + channels + k]) * w11
+                    out[to + k] = u8((total + 512) >> 10)
+            else:
+                for k in range(channels):
+                    total: int = 0
+                    for corner in range(4):
+                        cx: int = sx + (corner & 1)
+                        cy: int = sy + (corner >> 1)
+                        weight: int = w00
+                        if corner == 1:
+                            weight = w01
+                        elif corner == 2:
+                            weight = w10
+                        elif corner == 3:
+                            weight = w11
+                        v: int = value
+                        if repeat or (cx >= 0 and cy >= 0 and cx < width and cy < height):
+                            cx = 0 if cx < 0 else (width - 1 if cx >= width else cx)
+                            cy = 0 if cy < 0 else (height - 1 if cy >= height else cy)
+                            v = int(data[cy * stride_bytes + cx * channels + k])
+                        total += v * weight
+                    out[to + k] = u8((total + 512) >> 10)
+            to += channels
+    return out

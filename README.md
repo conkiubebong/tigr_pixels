@@ -33,6 +33,7 @@ Everything comes from one import, `pixels`.
 | Task | Functions | Page |
 |---|---|---|
 | Color matrix, 3x3 filter | `rgba8_matrix`, `gray8_filter3` | [Color and filters](pixels/docs/color-and-filters.md) |
+| Linear and Lanczos4 resize, Gaussian blur, affine warp, polygon mask, masked paste (unreleased) | `resize_linear`, `resize_lanczos4`, `gaussian_blur`, `warp_affine`, `fill_polygon`, `blend_masked_at` | [Resampling, blur, warp and masks](pixels/docs/filters-and-warp.md) |
 | Area downscaling | `resize_area`, `resize_area_into`, `gray8_resize_area`, `gray8_resize_area_into` | [Resizing](pixels/docs/resize.md) |
 | Cropping, channel swap | `crop_interleaved`, `crop_interleaved_into`, `rgba8_crop`, `rgba8_crop_into`, `rgba8_swap_rb_in_place` | [Cropping and channel swap](pixels/docs/crop-and-channels.md) |
 | Compositing | `rgba8_over_in_place`, `rgba_over_at` | [Compositing](pixels/docs/compositing.md) |

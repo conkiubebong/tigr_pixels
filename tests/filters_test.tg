@@ -1,0 +1,158 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Linear / Lanczos resizing, Gaussian blur, affine warp, polygon fill and masked paste, and that
+repeating them does not grow the process."""
+import mem
+from pixels import resize_linear, resize_lanczos4, resize_linear_into, gaussian_blur, warp_affine
+from pixels import fill_polygon, blend_masked_at
+
+_failed: list[int] = [0]
+
+
+@extern("C", dll="kernel32.dll")
+def GetCurrentProcess() -> int:
+    pass
+
+
+@extern("C", dll="kernel32.dll")
+def K32GetProcessMemoryInfo(process: int, counters: int, size: u32) -> i32:
+    pass
+
+
+def private_bytes() -> int:
+    block: int = mem.alloc(80)
+    K32GetProcessMemoryInfo(GetCurrentProcess(), block, u32(80))
+    value: int = mem.read_u64(block + 72)
+    mem.free(block)
+    return value
+
+
+def check(ok: bool, what: str) -> None:
+    if not ok:
+        print("FAIL " + what)
+        _failed[0] += 1
+
+
+def filled(n: int, v: int) -> bytearray:
+    out: bytearray = bytearray(n)
+    for i in range(n):
+        out[i] = u8(v)
+    return out
+
+
+def of(values: list[int]) -> bytearray:
+    out: bytearray = bytearray(len(values))
+    for i in range(len(values)):
+        out[i] = u8(values[i])
+    return out
+
+
+def ramp(n: int) -> bytearray:
+    out: bytearray = bytearray(n)
+    for i in range(n):
+        out[i] = u8((i * 7 + i // 13) % 256)
+    return out
+
+
+def rejected_blur(size: int) -> bool:
+    try:
+        gaussian_blur(bytearray(4), 2, 2, 2, 1, size)
+    except ValueError:
+        return True
+    return False
+
+
+def all_of(data: bytearray, v: int) -> bool:
+    for b in data:
+        if int(b) != v:
+            return False
+    return True
+
+
+def resizing() -> None:
+    for channels in range(1, 5):
+        flat: bytearray = filled(9 * 7 * channels, 200)
+        check(all_of(resize_linear(flat, 9, 7, 9 * channels, channels, 20, 13), 200), "linear flat")
+        check(all_of(resize_lanczos4(flat, 9, 7, 9 * channels, channels, 20, 13), 200), "lanczos up")
+        check(all_of(resize_lanczos4(flat, 9, 7, 9 * channels, channels, 4, 3), 200), "lanczos down")
+    src: bytearray = ramp(16 * 10 * 3)
+    check(resize_linear(src, 16, 10, 48, 3, 16, 10) == src, "linear identity")
+    check(resize_lanczos4(src, 16, 10, 48, 3, 16, 10) == src, "lanczos identity")
+    check(resize_linear(of([0, 100]), 2, 1, 2, 1, 4, 1) == of([0, 25, 75, 100]), "linear values")
+    check(resize_linear(of([1, 2, 3, 5]), 2, 2, 2, 1, 1, 1) == of([3]), "halving")
+    # stride padding is not read as pixels
+    padded: bytearray = of([10, 10, 99, 10, 10, 99])
+    check(all_of(resize_linear(padded, 2, 2, 3, 1, 5, 5), 10), "stride")
+    short: bool = False
+    try:
+        resize_linear_into(src, bytearray(10), 16, 10, 48, 3, 8, 8)
+    except ValueError:
+        short = True
+    check(short, "short destination")
+
+
+def filtering() -> None:
+    check(all_of(gaussian_blur(filled(30 * 20 * 3, 90), 30, 20, 90, 3, 9), 90), "blur flat")
+    point: bytearray = bytearray(25)
+    point[12] = u8(255)
+    out: bytearray = gaussian_blur(point, 5, 5, 5, 1, 3)
+    check(int(out[12]) == 64 and int(out[11]) == 32 and int(out[6]) == 16 and int(out[0]) == 0, "3x3 kernel")
+    edge: bytearray = gaussian_blur(filled(16, 255), 4, 4, 4, 1, 3, 0.0, "zero")
+    check(int(edge[0]) == 143 and int(edge[5]) == 255, "zero border " + str(int(edge[0])))
+    check(rejected_blur(4) and rejected_blur(0), "even size refused")
+
+
+def warping() -> None:
+    src: bytearray = ramp(8 * 6 * 3)
+    same: list[float] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+    check(warp_affine(src, 8, 6, 24, 3, same, 8, 6) == src, "identity warp")
+    shift: list[float] = [1.0, 0.0, 2.0, 0.0, 1.0, 1.0]
+    moved: bytearray = warp_affine(src, 8, 6, 24, 3, shift, 8, 6, False, "constant", 7)
+    check(int(moved[0]) == 7 and moved[(2 * 8 + 3) * 3] == src[(1 * 8 + 1) * 3], "shift")
+    back: bytearray = warp_affine(src, 8, 6, 24, 3, shift, 8, 6, True, "replicate")
+    check(back[0] == src[(1 * 8 + 2) * 3] and back[(5 * 8 + 7) * 3] == src[(5 * 8 + 7) * 3], "inverse, replicate")
+    half: bytearray = warp_affine(of([0, 100]), 2, 1, 2, 1, [1.0, 0.0, 0.5, 0.0, 1.0, 0.0], 1, 1, True)
+    check(int(half[0]) == 50, "half pixel")
+
+
+def masks() -> None:
+    mask: bytearray = bytearray(100)
+    fill_polygon(mask, 10, 10, [2.0, 8.0, 8.0, 2.0], [2.0, 2.0, 8.0, 8.0])
+    count: int = 0
+    for b in mask:
+        if int(b) == 255:
+            count += 1
+    check(count == 36 and int(mask[22]) == 255 and int(mask[11]) == 0, "square " + str(count))
+    fill_polygon(mask, 10, 10, [-5.0, 18.0, -5.0], [-5.0, -5.0, 18.0], 0)
+    check(int(mask[22]) == 0 and int(mask[77]) == 255, "clipped triangle")
+    target: bytearray = filled(4 * 4 * 3, 10)
+    blend_masked_at(target, filled(3 * 3 * 3, 250), of([0, 255, 128, 255, 255, 255, 255, 255, 255]), 4, 4, 3, 3, 3, 2, -1)
+    check(int(target[2 * 3]) == 250 and int(target[3 * 3]) == 250 and int(target[0]) == 10 and int(target[15 * 3]) == 10, "paste")
+    one: bytearray = of([10])
+    blend_masked_at(one, of([250]), of([128]), 1, 1, 1, 1, 1, 0, 0)
+    check(int(one[0]) == 130, "half mask " + str(int(one[0])))
+
+
+def round_of() -> None:
+    resizing()
+    filtering()
+    warping()
+    masks()
+
+
+def main() -> None:
+    round_of()
+    for i in range(3):
+        round_of()
+    before: int = private_bytes()
+    for i in range(200):
+        round_of()
+    grown: int = private_bytes() - before
+    print("memory: grew " + str(grown // 1024) + " KiB over 200 rounds")
+    check(grown < 4194304, "memory grows")
+    if _failed[0] == 0:
+        print("filters_test OK")
+    else:
+        raise ValueError(str(_failed[0]) + " checks failed")
+
+
+main()

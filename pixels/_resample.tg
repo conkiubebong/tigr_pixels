@@ -1,0 +1,234 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Bilinear and 8-tap Lanczos resizing of interleaved 8-bit planes with the fixed-point arithmetic of
+OpenCV's INTER_LINEAR and INTER_LANCZOS4: weights in 1/2048, taps outside the image clamped."""
+import math
+from ._interleaved import _plane_row_bytes
+
+_ONE: int = 2048
+
+
+def _at(v: int, size: int) -> int:
+    return 0 if v < 0 else (size - 1 if v >= size else v)
+
+
+def _round(v: float) -> int:
+    return int(math.floor(v + 0.5))
+
+
+class _Taps:
+    """For every output position: the source positions and their weights in 1/2048."""
+
+    index: list[int]
+    weight: list[int]
+
+    def __init__(self) -> None:
+        self.index = []
+        self.weight = []
+
+
+def _linear_taps(source: int, target: int, unit: int, horizontal: bool) -> _Taps:
+    out: _Taps = _Taps()
+    scale: float = float(source) / float(target)
+    for d in range(target):
+        f: float = (float(d) + 0.5) * scale - 0.5
+        s: int = int(math.floor(f))
+        f -= float(s)
+        # OpenCV moves the weight onto the edge pixel sideways, and only clamps the rows
+        if horizontal and s < 0:
+            f = 0.0
+            s = 0
+        if horizontal and s >= source - 1:
+            f = 0.0
+            s = source - 1
+        out.index.append(_at(s, source) * unit)
+        out.index.append(_at(s + 1, source) * unit)
+        out.weight.append(_round((1.0 - f) * float(_ONE)))
+        out.weight.append(_round(f * float(_ONE)))
+    return out
+
+
+def _lanczos_taps(source: int, target: int, unit: int) -> _Taps:
+    out: _Taps = _Taps()
+    scale: float = float(source) / float(target)
+    s45: float = 0.7071067811865476
+    cos_of: list[float] = [1.0, -s45, 0.0, s45, -1.0, s45, 0.0, -s45]
+    sin_of: list[float] = [0.0, -s45, 1.0, -s45, 0.0, s45, -1.0, s45]
+    for d in range(target):
+        f: float = (float(d) + 0.5) * scale - 0.5
+        s: int = int(math.floor(f))
+        f -= float(s)
+        c: list[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        if f < 0.0000001192092896:
+            c[3] = 1.0
+        else:
+            y0: float = -(f + 3.0) * math.pi * 0.25
+            sine: float = math.sin(y0)
+            cosine: float = math.cos(y0)
+            total: float = 0.0
+            for i in range(8):
+                y: float = -(f + 3.0 - float(i)) * math.pi * 0.25
+                c[i] = (cos_of[i] * sine + sin_of[i] * cosine) / (y * y)
+                total += c[i]
+            for i in range(8):
+                c[i] = c[i] / total
+        for i in range(8):
+            out.index.append(_at(s - 3 + i, source) * unit)
+            out.weight.append(_round(c[i] * float(_ONE)))
+    return out
+
+
+def _horizontal(data: bytearray, base: int, channels: int, taps: _Taps, count: int,
+                out: list[int], target: int) -> None:
+    """One source row filtered sideways into `out`; `count` taps per output pixel."""
+    at: int = 0
+    if channels == 3 and count == 2:
+        for d in range(target):
+            p: int = base + taps.index[at]
+            q: int = base + taps.index[at + 1]
+            a: int = taps.weight[at]
+            b: int = taps.weight[at + 1]
+            out[d * 3] = int(data[p]) * a + int(data[q]) * b
+            out[d * 3 + 1] = int(data[p + 1]) * a + int(data[q + 1]) * b
+            out[d * 3 + 2] = int(data[p + 2]) * a + int(data[q + 2]) * b
+            at += 2
+        return
+    if channels == 3:
+        for d in range(target):
+            x: int = 0
+            y: int = 0
+            z: int = 0
+            for k in range(at, at + count):
+                p: int = base + taps.index[k]
+                w: int = taps.weight[k]
+                x += int(data[p]) * w
+                y += int(data[p + 1]) * w
+                z += int(data[p + 2]) * w
+            out[d * 3] = x
+            out[d * 3 + 1] = y
+            out[d * 3 + 2] = z
+            at += count
+        return
+    for d in range(target):
+        for c in range(channels):
+            total: int = 0
+            for k in range(at, at + count):
+                total += int(data[base + taps.index[k] + c]) * taps.weight[k]
+            out[d * channels + c] = total
+        at += count
+
+
+def _resample(data: bytearray, stride: int, channels: int, out: bytearray, width: int, height: int,
+              across: _Taps, down: _Taps, count: int, row_of: list[int]) -> None:
+    # a ring of horizontally filtered rows, so that upscaling filters each source row once
+    held: list[int] = []
+    rows: list[list[int]] = []
+    row_bytes: int = width * channels
+    for i in range(count + 1):
+        row: list[int] = []
+        row.resize(row_bytes)
+        held.append(-1)
+        rows.append(row)
+    used: list[int] = []
+    used.resize(count)
+    slot: int = 0
+    for y in range(height):
+        first: int = row_of[y * count]
+        for k in range(count):
+            sy: int = row_of[y * count + k]
+            found: int = -1
+            for i in range(count + 1):
+                if held[i] == sy:
+                    found = i
+                    break
+            if found < 0:
+                while held[slot] >= first:
+                    slot = (slot + 1) % (count + 1)
+                found = slot
+                _horizontal(data, sy * stride, channels, across, count, rows[found], width)
+                held[found] = sy
+                slot = (slot + 1) % (count + 1)
+            used[k] = found
+        to: int = y * row_bytes
+        if count == 2:
+            b0: int = down.weight[y * 2]
+            b1: int = down.weight[y * 2 + 1]
+            upper: int = used[0]
+            lower: int = used[1]
+            for x in range(row_bytes):
+                v: int = (((b0 * (rows[upper][x] >> 4)) >> 16) + ((b1 * (rows[lower][x] >> 4)) >> 16) + 2) >> 2
+                out[to + x] = u8(0 if v < 0 else (255 if v > 255 else v))
+        else:
+            sums: list[int] = []
+            sums.resize(row_bytes)
+            for k in range(count):
+                weight: int = down.weight[y * count + k]
+                source: int = used[k]
+                if weight != 0:
+                    for x in range(row_bytes):
+                        sums[x] += rows[source][x] * weight
+            for x in range(row_bytes):
+                v: int = (sums[x] + 2097152) >> 22
+                out[to + x] = u8(0 if v < 0 else (255 if v > 255 else v))
+
+
+def _halve(data: bytearray, stride: int, channels: int, out: bytearray, width: int, height: int) -> None:
+    for y in range(height):
+        for x in range(width):
+            a: int = y * 2 * stride + x * 2 * channels
+            b: int = a + stride
+            to: int = (y * width + x) * channels
+            for c in range(channels):
+                v: int = int(data[a + c]) + int(data[a + channels + c]) + int(data[b + c]) + int(data[b + channels + c])
+                out[to + c] = u8((v + 2) >> 2)
+
+
+def _check_resize(length: int, width: int, height: int, stride: int, channels: int,
+                  target_width: int, target_height: int) -> None:
+    _plane_row_bytes(length, width, height, stride, channels)
+    if target_width < 1 or target_height < 1:
+        raise ValueError("invalid target size")
+
+
+def resize_linear_into(data: bytearray, out: bytearray, width: int, height: int, stride_bytes: int,
+                       channels: int, target_width: int, target_height: int) -> None:
+    """resize_linear into a reusable buffer of at least target_width * target_height * channels bytes,
+    which must not be `data`. Invalid input raises ValueError before writing."""
+    _check_resize(len(data), width, height, stride_bytes, channels, target_width, target_height)
+    if len(out) < target_width * target_height * channels:
+        raise ValueError("resize destination storage is too short")
+    if width == target_width * 2 and height == target_height * 2:
+        _halve(data, stride_bytes, channels, out, target_width, target_height)
+        return
+    across: _Taps = _linear_taps(width, target_width, channels, True)
+    down: _Taps = _linear_taps(height, target_height, 1, False)
+    _resample(data, stride_bytes, channels, out, target_width, target_height, across, down, 2, down.index)
+
+
+def resize_linear(data: bytearray, width: int, height: int, stride_bytes: int, channels: int,
+                  target_width: int, target_height: int) -> bytearray:
+    """Bilinear resize as cv2.resize does by default (an exact halving averages 2x2 blocks). The
+    result is tightly packed. Invalid input raises ValueError."""
+    _check_resize(len(data), width, height, stride_bytes, channels, target_width, target_height)
+    out: bytearray = bytearray(target_width * target_height * channels)
+    resize_linear_into(data, out, width, height, stride_bytes, channels, target_width, target_height)
+    return out
+
+
+def resize_lanczos4_into(data: bytearray, out: bytearray, width: int, height: int, stride_bytes: int,
+                         channels: int, target_width: int, target_height: int) -> None:
+    """resize_lanczos4 into a reusable buffer, which must not be `data`."""
+    _check_resize(len(data), width, height, stride_bytes, channels, target_width, target_height)
+    if len(out) < target_width * target_height * channels:
+        raise ValueError("resize destination storage is too short")
+    across: _Taps = _lanczos_taps(width, target_width, channels)
+    down: _Taps = _lanczos_taps(height, target_height, 1)
+    _resample(data, stride_bytes, channels, out, target_width, target_height, across, down, 8, down.index)
+
+
+def resize_lanczos4(data: bytearray, width: int, height: int, stride_bytes: int, channels: int,
+                    target_width: int, target_height: int) -> bytearray:
+    """8x8 Lanczos resize as cv2.INTER_LANCZOS4. The result is tightly packed."""
+    _check_resize(len(data), width, height, stride_bytes, channels, target_width, target_height)
+    out: bytearray = bytearray(target_width * target_height * channels)
+    resize_lanczos4_into(data, out, width, height, stride_bytes, channels, target_width, target_height)
+    return out

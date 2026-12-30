@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""8-bit masks: polygon filling and pasting one picture into another through a mask."""
+import math
+from ._interleaved import _plane_row_bytes
+
+
+def fill_polygon(mask: bytearray, width: int, height: int, xs: list[float], ys: list[float],
+                 value: int = 255) -> None:
+    """Sets every pixel of a width x height mask whose centre lies inside the polygon (even-odd
+    rule). Vertices are in pixels, pixel (0, 0) covering [0, 1) x [0, 1); parts outside are clipped.
+    Invalid input raises ValueError."""
+    _plane_row_bytes(len(mask), width, height, width, 1)
+    n: int = len(xs)
+    if n < 3 or len(ys) != n or value < 0 or value > 255:
+        raise ValueError("invalid polygon")
+    byte: u8 = u8(value)
+    for y in range(height):
+        at: float = float(y) + 0.5
+        cuts: list[float] = []
+        for i in range(n):
+            j: int = (i + 1) % n
+            if (ys[i] <= at) != (ys[j] <= at):
+                cuts.append(xs[i] + (at - ys[i]) * (xs[j] - xs[i]) / (ys[j] - ys[i]))
+        cuts.sort()
+        for k in range(0, len(cuts) - 1, 2):
+            left: int = max(0, int(math.ceil(cuts[k] - 0.5)))
+            right: int = min(width, int(math.floor(cuts[k + 1] - 0.5)) + 1)
+            for x in range(left, right):
+                mask[y * width + x] = byte
+
+
+def blend_masked_at(target: bytearray, source: bytearray, mask: bytearray, width: int, height: int,
+                    source_width: int, source_height: int, channels: int, x: int, y: int) -> None:
+    """Pastes the tightly packed `source` into the tightly packed `target` at (x, y) through `mask`
+    (one byte per source pixel; 255 replaces), clipped to the target, rounding as Pillow's paste.
+    `source` and `mask` must not be `target`. Invalid input raises ValueError before writing."""
+    _plane_row_bytes(len(target), width, height, width * channels, channels)
+    _plane_row_bytes(len(source), source_width, source_height, source_width * channels, channels)
+    _plane_row_bytes(len(mask), source_width, source_height, source_width, 1)
+    left: int = max(0, x)
+    right: int = min(width, x + source_width)
+    for ty in range(max(0, y), min(height, y + source_height)):
+        from_row: int = (ty - y) * source_width
+        to_row: int = ty * width
+        for tx in range(left, right):
+            m: int = int(mask[from_row + tx - x])
+            if m == 0:
+                continue
+            to: int = (to_row + tx) * channels
+            at: int = (from_row + tx - x) * channels
+            if m == 255:
+                for c in range(channels):
+                    target[to + c] = source[at + c]
+                continue
+            for c in range(channels):
+                t: int = int(target[to + c]) * (255 - m) + int(source[at + c]) * m + 128
+                target[to + c] = u8((t + (t >> 8)) >> 8)
