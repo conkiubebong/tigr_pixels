@@ -14,7 +14,7 @@
     "resize",
     "bitmap"
   ],
-  "latest": "v0.2.0",
+  "latest": "v0.3.0",
   "versions": {
     "v0.1.0": {
       "url": "https://github.com/conkiubebong/tigr_pixels/releases/download/v0.1.0/tigr_pixels-v0.1.0.zip",
@@ -26,6 +26,12 @@
       "url": "https://github.com/conkiubebong/tigr_pixels/releases/download/v0.2.0/tigr_pixels-v0.2.0.zip",
       "sha256": "b0c2b0fad41bb2842939161bef59f2e7a1ed1556a114753cb4b6079b4e985c94",
       "date": "2026-12-15",
+      "dependencies": {}
+    },
+    "v0.3.0": {
+      "url": "https://github.com/conkiubebong/tigr_pixels/releases/download/v0.3.0/tigr_pixels-v0.3.0.zip",
+      "sha256": "30c47edc37db464e9cf7bab52292ed9d1f46bea6e2583a7b128b85676998d7b7",
+      "date": "2026-12-30",
       "dependencies": {}
     }
   },
